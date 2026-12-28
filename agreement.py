@@ -34,7 +34,7 @@ def start(generation_id, prose, content):
 def _state(row, error=None):
     if row is None:
         return {"status": "unchecked", "round": None, "content": None, "objections": [],
-                "notes": [], "removed": [],
+                "notes": [], "removed": [], "written": [],
                 "error": error or "This saved post is older than the judge check."}
     if error:
         status = "unchecked"
@@ -45,7 +45,10 @@ def _state(row, error=None):
     return {"status": status, "round": row["round"], "content": row["content"],
             "objections": [o for o in row["objections"] if o["category"] not in judge.ADVISORY],
             "notes": [o for o in row["objections"] if o["category"] in judge.ADVISORY],
-            "removed": row["removed"], "error": error}
+            "removed": row["removed"], "error": error,
+            # The model's own sentences, so a reviewer can point at the wrong one.
+            "written": [s for s in schema_gen._SENT_SPLIT.split(
+                schema_gen.shown_prose(row["platform"], row["prose"])) if s.strip()]}
 
 
 def _facts(gen):

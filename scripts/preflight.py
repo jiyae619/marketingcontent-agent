@@ -234,6 +234,13 @@ if installed and g_model and g_fn is providers.call_local:
     else:
         ok("generator speed", f"{g_model}  {tok_s:.1f} tok/s{where}")
 
+# --- what the reviews have taught --------------------------------------------
+# Lessons change the instructions a model gets, so they are part of what runs.
+import feedback_db as _fdb  # noqa: E402
+learned = [f"{role} (change {les['id']})" for role in ("writer", "judge")
+           if _fdb.active_lesson(role) and (les := _fdb.current_lesson(role))]
+ok("learned from reviews", ", ".join(learned) or "nothing in use yet")
+
 # --- owed judge work ---------------------------------------------------------
 # A `pending` row older than one judge run means the thread died mid-call. Before the
 # status column this was invisible: 45 of 49 eligible generations were never judged and

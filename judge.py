@@ -13,7 +13,7 @@ import os
 import re
 
 import providers
-from feedback_db import FLAG_TAXONOMY
+from feedback_db import FLAG_TAXONOMY, active_lesson
 
 
 # Cloud judge models. (key, display label, model_id, provider_fn), display order.
@@ -382,7 +382,7 @@ def _restates(quote, brief):
     return len(hits) * 2 >= len(words)
 
 
-def check(content, platform, *, model=None, generator_model=None, source_brief=None):
+def check(content, platform, *, model=None, generator_model=None, source_brief=None, lesson=None):
     """Yes/no review of a draft. Same judge selection rules as judge().
 
     agreed      True when no blocking objection survived, False when one did, None when the
@@ -395,6 +395,8 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
     out = {"judge_key": key, "judge_label": label, "judge_model": model_id,
            "ok": True, "agreed": None, "objections": [], "dropped": [], "error": None,
            "latency_ms": 0, "output_tokens": 0}
+    if lesson is None:
+        lesson = active_lesson("judge")
     mixed = language_mix(content)
     if mixed:
         out["objections"].append({"category": "kr_en_register", "quote": mixed})
@@ -404,7 +406,7 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
 
     # Instructions, then brief, then draft: the part that never changes comes first,
     # so Ollama can reuse its processed prompt from one draft to the next.
-    kwargs = {"model": model_id, "system": _CHECK_SYSTEM, "temperature": 0,
+    kwargs = {"model": model_id, "system": _CHECK_SYSTEM + lesson.get("all", ""), "temperature": 0,
               "json_schema": check_schema(cap_quote=fn is providers.call_local)}
     if fn is providers.call_local:
         kwargs.update(json_mode=True, max_tokens=500)

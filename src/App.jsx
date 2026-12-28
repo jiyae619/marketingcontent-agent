@@ -7,6 +7,7 @@ import { PlatformPreview } from './components/PlatformPreview/PlatformPreview';
 import { StatusMessage, LoadingSpinner } from './components/StatusMessage/StatusMessage';
 import { ReviewPanel } from './components/ReviewPanel/ReviewPanel';
 import { AgreementNote } from './components/AgreementNote/AgreementNote';
+import { LearningPanel } from './components/LearningPanel/LearningPanel';
 import { BriefForm } from './components/BriefForm/BriefForm';
 import './styles/index.css';
 
@@ -51,6 +52,7 @@ function App() {
   const [generationIds, setGenerationIds] = useState({});
   // Per channel: what the writer/judge loop decided (event form only).
   const [agreement, setAgreement] = useState({});
+  const [reviews, setReviews] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState('linkedin');
   const [statusMessage, setStatusMessage] = useState(null);
@@ -427,7 +429,9 @@ function App() {
                             content={content}
                             generationId={generationIds[id]}
                             hasImage={Boolean(imageDataUrl)}
+                            written={agreement[id]?.written}
                             onStatus={showStatus}
+                            onReviewed={() => setReviews((n) => n + 1)}
                           />
                         )}
                       </>
@@ -437,6 +441,7 @@ function App() {
               })}
             </>
           )}
+          {inputMode === 'fields' && <LearningPanel refreshKey={reviews} busy={isGenerating} />}
         </section>
       </main>
     </div>

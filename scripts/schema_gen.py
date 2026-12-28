@@ -34,6 +34,7 @@ load_dotenv(os.path.join(HERE, ".env"))
 import providers  # noqa: E402
 import brief_fields  # noqa: E402
 import judge  # noqa: E402
+from feedback_db import active_lesson  # noqa: E402
 from evaluators import (evaluate as run_eval, strip_markdown,  # noqa: E402
                         strip_ungrounded, is_korean)
 from prototype_schema_gen import (BRIEF, FACTS_SCHEMA, EXTRACT_SYS,  # noqa: E402
@@ -641,12 +642,13 @@ def facts_from_fields(payload, ko):
     return facts, grounded, {}
 
 
-def generate(platform, brief, model_id, fields=None):
+def generate(platform, brief, model_id, fields=None, lesson=None):
+    """lesson: {language: text} learned from reviews; None uses the live one."""
     if fields is not None:
         facts, brief, errors = facts_from_fields(fields, ko=bool(fields.get("ko")))
         if errors:
             return None, None, None, f"field errors: {errors}", None
-        return _finish(platform, facts, brief, model_id)
+        return _finish(platform, facts, brief, model_id, lesson)
     facts = canonicalize(parse_brief(brief))
     missing = [k for k, v in facts.items()
                if k not in ("topics", "event_type") and not v]
@@ -658,10 +660,12 @@ def generate(platform, brief, model_id, fields=None):
                 if mf.get(k):
                     facts[k] = mf[k]
     facts, _ = ground_facts(facts, brief)
-    return _finish(platform, facts, brief, model_id)
+    return _finish(platform, facts, brief, model_id, lesson)
 
 
-def _finish(platform, facts, brief, model_id):
+def _finish(platform, facts, brief, model_id, lesson=None):
+    if lesson is None:
+        lesson = active_lesson("writer")
     spec = CHANNELS[platform]
     # The prose is shown ONLY what it needs to write around: who, what kind of
     # thing, and the topics. Date, time, location, price and link are withheld
@@ -674,7 +678,8 @@ def _finish(platform, facts, brief, model_id):
                "topics": facts.get("topics") or []}
     if facts.get("notes"):
         payload["notes"] = facts["notes"]
-    prose, err = call(model_id, prose_system(platform, spec),
+    prose, err = call(model_id, prose_system(platform, spec)
+                      + lesson.get("ko" if is_korean(brief) else "en", ""),
                       "Facts:\n" + json.dumps(payload, ensure_ascii=False),
                       prose_schema(spec))
     if err:

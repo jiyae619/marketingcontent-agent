@@ -20,6 +20,7 @@ from evaluators import evaluate as run_eval, strip_markdown, strip_ungrounded
 import providers
 import judge
 import agreement
+import learning
 import generators
 import oauth_providers
 from concurrent.futures import ThreadPoolExecutor
@@ -380,6 +381,10 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                 self._json(200, {'log': feedback_db.publish_log_for(int(gid))})
             except ValueError:
                 self._json(400, {'error': 'generation_id must be an integer'})
+            return
+
+        if self.path == '/api/learning':
+            self._json(200, learning.state())
             return
 
         # Light dashboard for the dev — backend-only signal
@@ -771,6 +776,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                         flag_category=flag_category,
                         flag_categories=flag_categories,
                         edit_note=edit_note,
+                        marks=payload.get('marks') or [],
                     )
                 except ValueError as ve:
                     self._json(400, {'error': str(ve)})
@@ -781,6 +787,10 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                       f"fam={','.join(sorted({feedback_db.EDIT_REASONS[c] for c in _chips})) or '-'} "
                       f"note={'y' if edit_note else 'n'} "
                       f"voice_v={feedback_db.voice_version(platform)}")
+                try:
+                    learning.maybe_propose()
+                except Exception as le:   # the verdict is saved either way
+                    print(f"[learning] {le}")
                 self._json(200, {'id': row_id, 'platform': platform, 'verdict': verdict})
 
                 # Voice synthesis only learns from accepted content (approve/edit).
@@ -827,7 +837,9 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
 
             v_ver = feedback_db.voice_version(platform)
             channel_template = self.load_prompt_from_md(platform)
-            prompt_version = _prompt_hash(channel_template)
+            # A lesson learned from reviews changes the text, so it is part of the key.
+            prompt_version = _prompt_hash(channel_template + json.dumps(
+                feedback_db.active_lesson('writer'), sort_keys=True))
             # The cache key describes what PRODUCED the text. The submitted fields
             # ARE the input here, so they are serialised with sorted keys — two
             # forms differing only in field order are the same brief.
@@ -889,6 +901,19 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                 print(f"[agree] gen {gen_id} {self.path.rsplit('/', 1)[1]} -> {state['status']} "
                       f"round={state['round']} {state['error'] or ''}")
                 self._json(200, state)
+            except Exception as e:
+                self._json(500, {'error': str(e)})
+            return
+
+        # /api/learning/{test,stop,use,discard,undo}: see learning.py.
+        if self.path.startswith('/api/learning/'):
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
+                learning.act(self.path.rsplit('/', 1)[1], body.get('lesson_id'))
+                self._json(200, learning.state())
+            except ValueError as ve:
+                self._json(400, {'error': str(ve)})
             except Exception as e:
                 self._json(500, {'error': str(e)})
             return
