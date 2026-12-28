@@ -170,6 +170,7 @@ export function PlatformPreview({ platform, content, imageUrl, linkUrl, onConten
                     id={`output-${platform}`}
                     className="platform-output"
                     value={content}
+                    readOnly={!onContentChange}
                     onChange={(event) => onContentChange?.(event.target.value)}
                     placeholder={`${platform} version will appear here...`}
                 />

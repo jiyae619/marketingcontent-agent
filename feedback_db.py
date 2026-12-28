@@ -241,6 +241,23 @@ CREATE TABLE IF NOT EXISTS publish_log (
     updated_at          REAL NOT NULL
 );
 
+-- agreement_rounds: the writer/judge loop. Round 0 is the first draft; each rewrite
+-- adds one. verdict is NULL until the judge has answered, so an interrupted loop
+-- resumes from the last row instead of starting over.
+CREATE TABLE IF NOT EXISTS agreement_rounds (
+    generation_id INTEGER NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
+    round         INTEGER NOT NULL,
+    prose         TEXT NOT NULL,   -- JSON: the model-written parts only
+    content       TEXT NOT NULL,   -- the finished post for this round
+    verdict       TEXT,            -- agreed | object | unsure
+    objections    TEXT,            -- JSON: [{category, quote}]
+    removed       TEXT,            -- JSON: quotes whose sentence code deleted
+    judge_model   TEXT,
+    created_at    REAL NOT NULL,
+    judged_at     REAL,
+    PRIMARY KEY (generation_id, round)
+);
+
 CREATE INDEX IF NOT EXISTS idx_publish_due
     ON publish_log(status, scheduled_for);
 """
@@ -455,6 +472,83 @@ def get_generation(generation_id: int) -> Optional[Dict]:
             "SELECT * FROM generations WHERE id = ?", (generation_id,)
         ).fetchone()
         return dict(row) if row else None
+
+
+def update_generation_content(generation_id: int, content: str,
+                              eval_score: float, eval_detail: str) -> None:
+    """Replace a draft the human has not seen yet (a rewrite inside the agreement
+    loop). Earlier versions stay in agreement_rounds."""
+    with _connect() as conn:
+        conn.execute("UPDATE generations SET generated_content = ?, eval_score = ?, "
+                     "eval_detail = ? WHERE id = ?",
+                     (content, eval_score, eval_detail, generation_id))
+
+
+def has_feedback(generation_id: int) -> bool:
+    with _connect() as conn:
+        return conn.execute("SELECT 1 FROM feedback_events WHERE generation_id = ? LIMIT 1",
+                            (generation_id,)).fetchone() is not None
+
+
+def add_agreement_round(generation_id: int, round_no: int, prose: Dict, content: str,
+                        removed: Optional[List[str]] = None) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT INTO agreement_rounds (generation_id, round, prose, content, "
+                     "removed, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                     (generation_id, round_no, json.dumps(prose, ensure_ascii=False), content,
+                      json.dumps(removed or [], ensure_ascii=False), time.time()))
+
+
+def finish_agreement_round(generation_id: int, round_no: int, *, verdict: str,
+                           objections: List[Dict], judge_model: str, prose: Dict,
+                           content: str, removed: List[str]) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE agreement_rounds SET verdict = ?, objections = ?, judge_model = ?, "
+                     "prose = ?, content = ?, removed = ?, judged_at = ? "
+                     "WHERE generation_id = ? AND round = ?",
+                     (verdict, json.dumps(objections, ensure_ascii=False), judge_model,
+                      json.dumps(prose, ensure_ascii=False), content,
+                      json.dumps(removed, ensure_ascii=False), time.time(),
+                      generation_id, round_no))
+
+
+def latest_agreement_round(generation_id: int) -> Optional[Dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM agreement_rounds WHERE generation_id = ? "
+                           "ORDER BY round DESC LIMIT 1", (generation_id,)).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    for k in ("prose", "objections", "removed"):
+        d[k] = json.loads(d[k]) if d[k] else []
+    return d
+
+
+def judge_vs_human() -> Dict:
+    """How often the judge's final answer matched the reviewer's first one.
+
+    An edit whose only reasons are voice counts as the human accepting the post:
+    tone never blocks, so the judge was not asked to stop it.
+    """
+    with _connect() as conn:
+        rows = conn.execute("""
+            SELECT r.verdict AS judge, f.verdict AS human,
+                   EXISTS (SELECT 1 FROM feedback_flags x
+                           WHERE x.event_id = f.id AND x.family = 'grounding') AS facts_wrong
+            FROM agreement_rounds r
+            JOIN feedback_events f ON f.id = (SELECT MIN(id) FROM feedback_events
+                                              WHERE generation_id = r.generation_id)
+            WHERE r.verdict IN ('agreed', 'object')
+              AND r.round = (SELECT MAX(round) FROM agreement_rounds
+                             WHERE generation_id = r.generation_id)
+        """).fetchall()
+    out = {"reviews": len(rows), "same": 0, "judge_missed": 0, "judge_too_strict": 0}
+    for r in rows:
+        human_ok = r["human"] == "approve" or (r["human"] == "edit" and not r["facts_wrong"])
+        judge_ok = r["judge"] == "agreed"
+        out["same" if human_ok == judge_ok else
+            "judge_missed" if judge_ok else "judge_too_strict"] += 1
+    return out
 
 
 JUDGE_TERMINAL = ("graded", "abstained")

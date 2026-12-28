@@ -121,7 +121,7 @@ def main():
             v = judge.check(s["content"], s["platform"], model="local",
                             generator_model=s["base_model"], source_brief=s["brief"])
             row = {"model": model, "sample_id": s["sample_id"], "run": run,
-                   **{k: v[k] for k in ("ok", "agreed", "objections", "dropped", "error",
+                   **{k: v[k] for k in ("ok", "agreed", "objections", "dropped", "unknown", "error",
                                         "output_tokens")},
                    "wall_s": round(time.time() - t0, 1)}
             if not row["ok"] and i == 1:
@@ -129,7 +129,7 @@ def main():
             with open(args.out, "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
             word = {True: "agree", False: "object", None: "NO ANSWER"}[row["agreed"]]
-            cats = ", ".join(o["category"] for o in row["objections"])
+            cats = ", ".join([o["category"] for o in row["objections"]] + ["?" + c for c in row["unknown"]])
             print(f"  {i}/{len(todo)} {s['sample_id']} {word} {row['wall_s']}s "
                   f"{row['output_tokens']}tok {cats} {row['error'] or ''}".rstrip(), flush=True)
 

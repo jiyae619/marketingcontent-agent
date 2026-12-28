@@ -144,7 +144,7 @@ live_judge = os.getenv("JUDGE_ON_GENERATE", "true").strip().lower() \
 if live_judge:
     ok("judge on generate", "on — every generation is graded")
 else:
-    warn("judge on generate", "OFF — nothing grades live; judge is offline-sweep only")
+    warn("judge on generate", "OFF — free-text posts are not graded")
 
 # --- the invariant -----------------------------------------------------------
 if g_model and j_model:
@@ -152,6 +152,19 @@ if g_model and j_model:
         fail("judge != generator", f"BOTH are {g_model} — a model would grade itself")
     else:
         ok("judge != generator", f"{g_model}  vs  {j_model}")
+
+# --- the event form's writer/judge loop ---------------------------------------
+# Runs on every event-form post whatever JUDGE_ON_GENERATE says, and only ever with
+# the local judge (agreement.py).
+if g_model:
+    try:
+        _k, _l, a_model, a_fn = judge.resolve_judge("local", generator_model=g_model)
+    except ValueError:
+        a_fn = None
+    if a_fn is providers.call_local:
+        ok("agreement loop", f"event form: {g_model} writes, {a_model} checks")
+    else:
+        warn("agreement loop", "no separate local judge — event-form posts go out unchecked")
 
 # --- no paid path when LOCAL_ONLY -------------------------------------------
 if local_only:

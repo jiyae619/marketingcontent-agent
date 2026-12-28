@@ -312,11 +312,11 @@ _CHECK_SYSTEM = (
     "You check event marketing drafts against the brief they were written from. "
     "Drafts may be in Korean or English. Answer each question independently:\n"
     + "\n".join(f"- {cat}: {q}" for cat, q in CHECKS.items())
-    + "\nIf yes, set found to true and copy the worst offending words into quote, exactly as "
-      "they appear in the draft, in the draft's language, 15 words at most. If no, set found "
-      "to false and quote to an empty string. Greetings, invitations to register, and the "
-      "brief's facts reworded or translated are not problems. Most drafts have no problem on "
-      "most questions. Return only JSON."
+    + "\nAnswer yes, no, or unknown if you cannot tell. If yes, copy the worst offending words "
+      "into quote, exactly as they appear in the draft, in the draft's language, 15 words at "
+      "most. Otherwise set quote to an empty string. Greetings, invitations to register, and "
+      "the brief's facts reworded or translated are not problems. Most drafts have no problem "
+      "on most questions. Return only JSON."
 )
 
 # Reported but never a veto. qwen3.5:4b found all 4 planted cliches, but also objected
@@ -329,8 +329,11 @@ _HANGUL = re.compile(r"[가-힣]")
 def check_schema(cap_quote=False):
     quote = {"type": "string", **({"maxLength": 160} if cap_quote else {})}
     item = {"type": "object",
-            "properties": {"found": {"type": "boolean"}, "quote": quote},
-            "required": ["found", "quote"], "additionalProperties": False}
+            # answer first. Quote first was measured on qwen3.5:4b and blocked 9 of 15
+            # clean posts: having quoted something, it went on to object to it.
+            "properties": {"answer": {"type": "string", "enum": ["yes", "no", "unknown"]},
+                           "quote": quote},
+            "required": ["answer", "quote"], "additionalProperties": False}
     return {"type": "object", "properties": {c: item for c in CHECKS},
             "required": list(CHECKS), "additionalProperties": False}
 
@@ -368,14 +371,17 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
     """Yes/no review of a draft. Same judge selection rules as judge().
 
     agreed      True when no blocking objection survived, False when one did, None when the
-                judge could not answer (call failed, answers missing, or no brief).
+                judge could not answer (call failed, answers missing, or no brief)
+                or answered unknown to a blocking question.
     objections  [{category, quote}] that hold up: what the writer should fix. Those in
                 ADVISORY are listed here but do not affect `agreed`.
     dropped     objections code rejected, each with why.
+    unknown     questions the judge said it could not settle.
     """
     key, label, model_id, fn = resolve_judge(model, generator_model)
     out = {"judge_key": key, "judge_label": label, "judge_model": model_id,
-           "ok": True, "agreed": None, "objections": [], "dropped": [], "error": None,
+           "ok": True, "agreed": None, "objections": [], "dropped": [], "unknown": [],
+           "error": None,
            "latency_ms": 0, "output_tokens": 0}
     mixed = language_mix(content)
     if mixed:
@@ -398,12 +404,14 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
     parsed = _extract_json(res.get("text"))
     answers = parsed if isinstance(parsed, dict) else {}
     missing = [c for c in CHECKS if not isinstance(answers.get(c), dict)
-               or not isinstance(answers[c].get("found"), bool)]
+               or answers[c].get("answer") not in ("yes", "no", "unknown")]
     if missing:
         out["error"] = "no answer for: " + ", ".join(missing)
         return out
     for cat in CHECKS:
-        if not answers[cat]["found"]:
+        if answers[cat]["answer"] != "yes":
+            if answers[cat]["answer"] == "unknown":
+                out["unknown"].append(cat)
             continue
         quote = str(answers[cat].get("quote") or "").strip()
         why = None
@@ -415,5 +423,8 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
             out["dropped"].append({"category": cat, "quote": quote, "why": why})
         else:
             out["objections"].append({"category": cat, "quote": quote})
-    out["agreed"] = all(o["category"] in ADVISORY for o in out["objections"])
+    if any(o["category"] not in ADVISORY for o in out["objections"]):
+        out["agreed"] = False
+    elif all(c in ADVISORY for c in out["unknown"]):
+        out["agreed"] = True
     return out

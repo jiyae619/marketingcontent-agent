@@ -33,6 +33,7 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv(os.path.join(HERE, ".env"))
 import providers  # noqa: E402
 import brief_fields  # noqa: E402
+import judge  # noqa: E402
 from evaluators import (evaluate as run_eval, strip_markdown,  # noqa: E402
                         strip_ungrounded, is_korean)
 from prototype_schema_gen import (BRIEF, FACTS_SCHEMA, EXTRACT_SYS,  # noqa: E402
@@ -595,7 +596,7 @@ def generate(platform, brief, model_id, fields=None):
     if fields is not None:
         facts, brief, errors = facts_from_fields(fields, ko=bool(fields.get("ko")))
         if errors:
-            return None, None, None, f"field errors: {errors}"
+            return None, None, None, f"field errors: {errors}", None
         return _finish(platform, facts, brief, model_id)
     facts = canonicalize(parse_brief(brief))
     missing = [k for k, v in facts.items()
@@ -626,14 +627,86 @@ def _finish(platform, facts, brief, model_id):
                       "Facts:\n" + json.dumps(payload, ensure_ascii=False),
                       prose_schema(spec))
     if err:
-        return None, facts, None, err
+        return None, facts, None, err, None
+    text, prose, flags = compose(platform, facts, brief, prose)
+    return text, facts, flags, None, prose
+
+
+def compose(platform, facts, brief, prose):
+    """Finished post from the model's prose: every code guard, then assembly.
+    Returns (text, scrubbed prose, flags). Also run on each rewrite, so a revised
+    sentence passes the same guards as a first draft."""
     prose, scrub_flags = scrub_prose(prose, facts)
     text = assemble(platform, facts, prose)
     text, flags = strip_ungrounded(strip_markdown(text), brief)
     flags = scrub_flags + flags
     flags += flag_prose_contradictions(text, facts, brief)
     flags += flag_restyle(text, facts.get("event_type"), is_korean(text))
-    return text, facts, flags, None
+    return text, prose, flags
+
+
+def shown_prose(platform, prose):
+    """Only the model-written words a reader sees, as one string. The details block
+    is left out: code wrote it, so there is nothing for a judge to check."""
+    hook, body, cta, _tags = _prose(prose, CHANNELS[platform])
+    return "\n\n".join(p for p in [hook, *body, cta] if p)
+
+
+_PROBLEM = {
+    "hallucination":  "claims something that is not in the event facts",
+    "irrelevant":     "generic filler that fits any event; say something about these topics instead",
+    "kr_en_register": "wrong language; write it in the language of the rest of the post",
+    "ai_slop":        "cliche; say it plainly",
+}
+_PART = {"hook": "opening sentence", "body": "paragraph", "cta": "closing sentence"}
+
+
+def delete_quoted(text, quotes):
+    """Drop every sentence containing (part of) a quoted phrase. Whole sentences go,
+    for the same reason scrub_prose() works that way."""
+    pieces = [p for q in quotes for p in re.split(r"\.{3}|…|\n+|(?<=[.!?。])\s+", q) if p.strip()]
+    return " ".join(x.strip() for x in _SENT_SPLIT.split(text or "")
+                    if x.strip() and not any(judge.quote_in(p, x) for p in pieces))
+
+
+def rewrite_prose(platform, facts, prose, objections, model_id):
+    """Fix only the parts the judge quoted. Returns (new prose, removed sentences' quotes).
+
+    One part at a time because this writer is a 1.5B: a short job with one sentence
+    in and one out, and the parts nobody objected to cannot get worse. If it keeps
+    the quoted words, or answers with nothing, code deletes the sentence instead.
+    """
+    out = json.loads(json.dumps(prose))
+    removed = []
+
+    def fix(kind, text):
+        hits = [o for o in objections if any(
+            judge.quote_in(p, text) for p in re.split(r"\.{3}|…|\n+", o["quote"]) if p.strip())]
+        if not text or not hits:
+            return text
+        quotes = [o["quote"] for o in hits]
+        system = (f"You fix the {_PART[kind]} of a {platform} post for an UPCOMING event. "
+                  "Rewrite it without the quoted problem words and without what they claim. "
+                  "Keep the same language and about the same length. Use only the facts given. "
+                  "Never state a date, time, place, price or number. Plain text only.")
+        ask = json.dumps({"text": text,
+                          "problems": [{"words": o["quote"], "why": _PROBLEM[o["category"]]} for o in hits],
+                          "facts": {"event_type": event_label(facts.get("event_type"), is_korean(text)),
+                                    "person": facts.get("person"), "topics": facts.get("topics") or []}},
+                         ensure_ascii=False)
+        got, err = call(model_id, system, ask, {
+            "type": "object", "additionalProperties": False, "required": ["text"],
+            "properties": {"text": {"type": "string", "maxLength": max(120, len(text) * 3 // 2)}}})
+        new = strip_markdown(str((got or {}).get("text") or "")).strip()
+        if err or not new or any(judge.quote_in(q, new) for q in quotes):
+            removed.extend(quotes)
+            return delete_quoted(text, quotes)
+        return new
+
+    out["hook"] = fix("hook", out.get("hook"))
+    out["body"] = [b for b in (fix("body", b) for b in (out.get("body") or [])) if b]
+    out["cta"] = fix("cta", out.get("cta"))
+    return out, removed
 
 
 def main():
@@ -647,7 +720,7 @@ def main():
     fields = json.load(open(a.fields)) if a.fields else None
     plats = list(CHANNELS) if a.all else [a.platform or "linkedin"]
     for p in plats:
-        text, facts, flags, err = generate(p, a.brief, a.model, fields=fields)
+        text, facts, flags, err, _prose_out = generate(p, a.brief, a.model, fields=fields)
         print(f"\n{'='*70}\n  {p.upper()}  ·  {a.model}\n{'='*70}")
         if err:
             print(f"  FAILED: {err}"); continue

@@ -31,7 +31,7 @@ providers._post_json = lambda url, payload, headers, timeout=60: sent.append(pay
 
 
 def ask(content, brief="Resume workshop, Oct 10, Seattle Library", **found):
-    a = {c: {"found": c in found, "quote": found.get(c, "")} for c in judge.CHECKS}
+    a = {c: {"quote": found.get(c, ""), "answer": "yes" if c in found else "no"} for c in judge.CHECKS}
     reply["text"] = json.dumps(a)
     return judge.check(content, "x", generator_model="hyperclovax:1.5b", source_brief=brief)
 
@@ -57,9 +57,18 @@ check("'...' does not excuse a fake part", not judge.quote_in("Fix your resume .
 n = len(sent)
 v = ask(POST, brief="")
 check("no brief: no verdict and no model call", v["agreed"] is None and len(sent) == n)
-reply["text"] = '{"hallucination": {"found": false, "quote": ""}}'
+reply["text"] = '{"hallucination": {"quote": "", "answer": "no"}}'
 v = judge.check(POST, "x", source_brief="b")
 check("a missing answer is no verdict, never agreement", v["agreed"] is None)
+fine = {c: {"quote": "", "answer": "no"} for c in judge.CHECKS}
+reply["text"] = json.dumps({**fine, "hallucination": {"quote": "$45", "answer": "unknown"}})
+v = judge.check(POST, "x", source_brief="b")
+check("unknown on a fact is neither agreement nor an objection",
+      v["agreed"] is None and v["objections"] == [] and v["unknown"] == ["hallucination"])
+reply["text"] = json.dumps({**fine, "ai_slop": {"quote": "", "answer": "unknown"}})
+check("unknown on tone does not hold a post back", judge.check(POST, "x", source_brief="b")["agreed"] is True)
+check("the answer is written before the quote",
+      list(judge.check_schema()["properties"]["hallucination"]["properties"]) == ["answer", "quote"])
 reply["text"] = "sorry"
 check("unparseable is no verdict", judge.check(POST, "x", source_brief="b")["agreed"] is None)
 check("judge runs at temperature 0", sent[-1]["temperature"] == 0)

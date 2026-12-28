@@ -1,0 +1,131 @@
+"""Writer/judge agreement loop for the event form.
+
+    draft -> judge.check() -> agreed                      shown to the human
+                           -> object -> rewrite -> check  at most MAX_REWRITES times
+                           -> unsure                      shown, marked as such
+
+Agreement never means "approved": every outcome ends at the human reviewer, and a
+post the two models could not settle is shown with the reasons, never hidden.
+
+State lives in feedback_db.agreement_rounds, one step per call, so the caller decides
+the order (see /api/agreement/* in server.py) and an interrupted loop can resume.
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [p for p in (HERE, os.path.join(HERE, "scripts"), os.path.join(HERE, "testing/core"))
+                if p not in sys.path]
+
+import feedback_db  # noqa: E402
+import judge        # noqa: E402
+import providers    # noqa: E402
+import schema_gen   # noqa: E402
+from evaluators import evaluate as run_eval  # noqa: E402
+
+MAX_REWRITES = 2
+
+
+def start(generation_id, prose, content):
+    feedback_db.add_agreement_round(generation_id, 0, prose, content)
+
+
+def _state(row, error=None):
+    if row is None:
+        return {"status": "unchecked", "round": None, "content": None, "objections": [],
+                "notes": [], "removed": [],
+                "error": error or "This saved post is older than the judge check."}
+    if error:
+        status = "unchecked"
+    elif row["verdict"] == "object":
+        status = "needs_rewrite" if row["round"] < MAX_REWRITES else "not_agreed"
+    else:
+        status = row["verdict"] or "waiting"
+    return {"status": status, "round": row["round"], "content": row["content"],
+            "objections": [o for o in row["objections"] if o["category"] not in judge.ADVISORY],
+            "notes": [o for o in row["objections"] if o["category"] in judge.ADVISORY],
+            "removed": row["removed"], "error": error}
+
+
+def _facts(gen):
+    fields = json.loads(gen["original_input"])
+    facts, grounded, errors = schema_gen.facts_from_fields(fields, ko=bool(fields.get("ko")))
+    if errors:
+        raise ValueError(f"field errors: {errors}")
+    return facts, grounded
+
+
+def _brief(facts):
+    """The facts as the judge reads them. The event type is given in both languages
+    so a Korean label for an English brief is not taken for an invention."""
+    label = schema_gen.EVENT_TYPES.get(facts.get("event_type"), ())[:2]
+    lines = [("Event", " / ".join(label)), ("Speaker", facts.get("person")),
+             ("Date", facts.get("date")), ("Time", facts.get("time")),
+             ("Place", facts.get("location")), ("Price", facts.get("price") or "not stated"),
+             ("Registration link", facts.get("link")),
+             ("Topics", "; ".join(str(t) for t in facts.get("topics") or []))]
+    return "\n".join(f"{k}: {v}" for k, v in lines if v)
+
+
+def _save_content(gen, content):
+    if content != gen["generated_content"]:
+        ev = run_eval(gen["platform"], content)
+        feedback_db.update_generation_content(gen["id"], content, ev["total"],
+                                              json.dumps(ev["criteria"]))
+
+
+def check(generation_id):
+    """Have the judge review the latest draft. Repeating a finished check is free."""
+    gen, row = feedback_db.get_generation(generation_id), feedback_db.latest_agreement_round(generation_id)
+    if row is None or row["verdict"]:
+        return _state(row)
+    # Local judge only. resolve_judge() falls through to a paid model when the local
+    # one is excluded, and this runs on every post without anyone asking for it.
+    try:
+        _key, _label, _model, fn = judge.resolve_judge("local", gen["model"])
+    except ValueError:
+        fn = None
+    if fn is not providers.call_local:
+        return _state(row, "The judge must be a different local model from the writer. "
+                           "Set LOCAL_JUDGE_MODEL.")
+    facts, grounded = _facts(gen)
+    prose = row["prose"]
+    v = judge.check(schema_gen.shown_prose(gen["platform"], prose), gen["platform"],
+                    model="local", generator_model=gen["model"], source_brief=_brief(facts))
+    if v["agreed"] is None and not v["unknown"]:
+        return _state(row, v["error"])   # not saved, so the next check tries again
+    verdict = {True: "agreed", False: "object", None: "unsure"}[v["agreed"]]
+    content, removed = row["content"], row["removed"]
+    invented = [o["quote"] for o in v["objections"] if o["category"] == "hallucination"]
+    if (verdict == "object" and row["round"] >= MAX_REWRITES and invented
+            and not feedback_db.has_feedback(generation_id)):
+        # Out of tries. A made-up fact must not reach the reader, so its sentence goes.
+        # The verdict stays "object": nobody has re-read the post since.
+        prose = {**prose, "hook": schema_gen.delete_quoted(prose.get("hook"), invented),
+                 "body": [schema_gen.delete_quoted(b, invented) for b in prose.get("body") or []],
+                 "cta": schema_gen.delete_quoted(prose.get("cta"), invented)}
+        content, prose, _flags = schema_gen.compose(gen["platform"], facts, grounded, prose)
+        removed = removed + invented
+        _save_content(gen, content)
+    feedback_db.finish_agreement_round(
+        generation_id, row["round"], verdict=verdict, objections=v["objections"],
+        judge_model=v["judge_model"], prose=prose, content=content, removed=removed)
+    return _state(feedback_db.latest_agreement_round(generation_id))
+
+
+def rewrite(generation_id):
+    """Have the writer fix what the judge quoted, as a new round to be checked."""
+    gen, row = feedback_db.get_generation(generation_id), feedback_db.latest_agreement_round(generation_id)
+    if _state(row)["status"] != "needs_rewrite":
+        return _state(row)
+    if feedback_db.has_feedback(generation_id):
+        return _state(row, "Already reviewed, so it was left as it is.")
+    facts, grounded = _facts(gen)
+    prose, removed = schema_gen.rewrite_prose(gen["platform"], facts, row["prose"],
+                                              row["objections"], gen["model"])
+    content, prose, _flags = schema_gen.compose(gen["platform"], facts, grounded, prose)
+    feedback_db.add_agreement_round(generation_id, row["round"] + 1, prose, content,
+                                    row["removed"] + removed)
+    _save_content(gen, content)
+    return _state(feedback_db.latest_agreement_round(generation_id))

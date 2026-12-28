@@ -19,6 +19,7 @@ import brief_fields
 from evaluators import evaluate as run_eval, strip_markdown, strip_ungrounded
 import providers
 import judge
+import agreement
 import generators
 import oauth_providers
 from concurrent.futures import ThreadPoolExecutor
@@ -386,6 +387,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
             self._json(200, {
                 'platforms': feedback_db.stats_by_platform(),
                 'hands_on_time': feedback_db.hands_on_time_stats(),
+                'judge_vs_human': feedback_db.judge_vs_human(),
             })
             return
 
@@ -839,7 +841,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                                  'generation_id': cached['id'], 'from_cache': True})
                 return
 
-            text, facts, flags, err = schema_gen.generate(
+            text, facts, flags, err, prose = schema_gen.generate(
                 platform, None, resolved_model, fields=fields)
             if err:
                 self._json(502, {'error': err}); return
@@ -857,6 +859,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                     prompt_version=prompt_version, voice_version=v_ver,
                     cache_key=cache_key)
                 result['generation_id'] = gen_id
+                agreement.start(gen_id, prose, text)
                 print(f"[gen:fields] {platform} id={gen_id} score={ev['total']:.1f} "
                       f"flags={flags or 'none'}")
             except Exception as log_err:
@@ -868,6 +871,26 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                     # back into the loop, so it is not a success.
                     self._json(500, {'error': f'logging failed: {log_err}'}); return
             self._json(200, result)
+            return
+
+        # /api/agreement/check: the judge reviews the latest draft.
+        # /api/agreement/rewrite: the writer fixes what the judge quoted.
+        # One step per request, so the app can check every post before rewriting any:
+        # the two models cannot share memory, and each switch reloads one of them.
+        if self.path in ('/api/agreement/check', '/api/agreement/rewrite'):
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                gen_id = json.loads(self.rfile.read(length).decode('utf-8') or '{}').get('generation_id')
+                if not isinstance(gen_id, int) or not feedback_db.get_generation(gen_id):
+                    self._json(400, {'error': 'unknown generation_id'})
+                    return
+                step = agreement.check if self.path.endswith('/check') else agreement.rewrite
+                state = step(gen_id)
+                print(f"[agree] gen {gen_id} {self.path.rsplit('/', 1)[1]} -> {state['status']} "
+                      f"round={state['round']} {state['error'] or ''}")
+                self._json(200, state)
+            except Exception as e:
+                self._json(500, {'error': str(e)})
             return
 
         if self.path == '/api/judge':
