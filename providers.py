@@ -260,6 +260,11 @@ def call_anthropic(prompt: str, model: str = "claude-haiku-4-5-20251001",
         return _empty_result(model, f"Anthropic error: {e}")
 
 
+def _no_think_models() -> set:
+    """Local model tags to run with thinking off (LOCAL_NO_THINK_MODELS, comma list)."""
+    return {m.strip() for m in os.getenv("LOCAL_NO_THINK_MODELS", "").split(",") if m.strip()}
+
+
 def _ollama_root(base: str) -> str:
     """Ollama's native API root, given the OpenAI-compatible base URL."""
     b = base.rstrip("/")
@@ -337,6 +342,11 @@ def call_local(prompt: str, model: str = None, json_mode: bool = False,
     # a 300s timeout. A ceiling turns that hang into a fast, visible failure.
     if max_tokens is not None:
         payload["max_tokens"] = max_tokens
+    if model in _no_think_models():
+        # Ollama's documented off switch on the OpenAI-compatible endpoint. Opt-in
+        # per model: a reasoning model otherwise spends minutes on hidden tokens
+        # (qwen3:4b took 357s for one post).
+        payload["reasoning_effort"] = "none"
     if json_schema:
         # Schema beats bare json_object: it constrains the SHAPE, not just the syntax.
         # A small model can emit perfectly valid JSON with none of the keys we read.

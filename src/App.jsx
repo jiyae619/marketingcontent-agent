@@ -23,7 +23,7 @@ const LABEL = Object.fromEntries(PLATFORM_TABS.map((t) => [t.id, t.label]));
 // appears in seconds instead of after the longest one.
 const FASTEST_FIRST = ['x', 'whatsapp', 'kakaotalk', 'linkedin', 'instagram', 'circle'];
 const PENDING = 'Generating...';
-const NO_BACKEND = 'No response from the backend. Check that server.py is running (npm run start), then retry.';
+const NO_BACKEND = 'Nothing is available to write this post. Generating only works in the local app (npm run start), not in the online demo.';
 
 function statusOf(content) {
   if (content === PENDING) return 'pending';
