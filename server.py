@@ -783,14 +783,12 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
 
                 # Voice synthesis only learns from accepted content (approve/edit).
                 if verdict in ('approve', 'edit'):
-                    api_key = os.getenv('GEMINI_API_KEY')
-                    if api_key:
-                        import threading
-                        threading.Thread(
-                            target=self._maybe_synthesize_voice,
-                            args=(platform,),
-                            daemon=True,
-                        ).start()
+                    # Local-only (see VOICE_MODEL), so no cloud key is involved.
+                    threading.Thread(
+                        target=self._maybe_synthesize_voice,
+                        args=(platform,),
+                        daemon=True,
+                    ).start()
             except Exception as e:
                 self._json(500, {'error': str(e)})
             return
@@ -1157,7 +1155,6 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                                 # Tiered cascade: heuristic already ran; if it flagged
                                 # this generation, judge it in the background (async).
                                 if JUDGE_ON_GENERATE:
-                                    import threading
                                     threading.Thread(
                                         target=self._maybe_judge,
                                         args=(platform, text, gen_id, score, judge_model,
