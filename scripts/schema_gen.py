@@ -669,12 +669,23 @@ def delete_quoted(text, quotes):
                     if x.strip() and not any(judge.quote_in(p, x) for p in pieces))
 
 
+def keeps_claim(quote, text):
+    """True if at least half the quote survives in `text` as one unbroken run of words.
+    A small writer swaps a word and keeps the claim: "proven methods that have helped
+    countless professionals" came back as "strategies that have helped countless
+    professionals", which an exact match calls fixed."""
+    q = re.findall(r"\w+", quote.lower())
+    t = " " + " ".join(re.findall(r"\w+", text.lower())) + " "
+    n = max(1, -(-len(q) // 2))
+    return any(" " + " ".join(q[i:i + n]) + " " in t for i in range(len(q) - n + 1))
+
+
 def rewrite_prose(platform, facts, prose, objections, model_id):
     """Fix only the parts the judge quoted. Returns (new prose, removed sentences' quotes).
 
     One part at a time because this writer is a 1.5B: a short job with one sentence
     in and one out, and the parts nobody objected to cannot get worse. If it keeps
-    the quoted words, or answers with nothing, code deletes the sentence instead.
+    the claim, or its answer is empty or cut off, code deletes the sentence instead.
     """
     out = json.loads(json.dumps(prose))
     removed = []
@@ -698,7 +709,12 @@ def rewrite_prose(platform, facts, prose, objections, model_id):
             "type": "object", "additionalProperties": False, "required": ["text"],
             "properties": {"text": {"type": "string", "maxLength": max(120, len(text) * 3 // 2)}}})
         new = strip_markdown(str((got or {}).get("text") or "")).strip()
-        if err or not new or any(judge.quote_in(q, new) for q in quotes):
+        # Never more sentences than it replaces: the extra ones are padding, and the
+        # last is often cut off by the length cap ("The event is a Sem").
+        count = len([x for x in _SENT_SPLIT.split(text) if x.strip()])
+        new = " ".join([x.strip() for x in _SENT_SPLIT.split(new) if x.strip()][:count])
+        cut_off = text.rstrip()[-1:] in ".!?。" and new[-1:] not in ".!?。"
+        if err or not new or cut_off or any(keeps_claim(q, new) for q in quotes):
             removed.extend(quotes)
             return delete_quoted(text, quotes)
         return new

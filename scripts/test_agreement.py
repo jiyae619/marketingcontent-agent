@@ -112,10 +112,25 @@ check("a rewrite that keeps the bad words loses that sentence only",
       BAD not in s["content"] and "practise real interview questions" in s["content"]
       and s["removed"] == [BAD], s)
 
+for label, reply in (("swaps a word but keeps the claim", "Dana Lee has three bestselling books. You will practise."),
+                     ("is cut off", "You will practise real questions and also a Sem")):
+    g = new_post()
+    script[:] = [verdict(hallucination=BAD), {"text": reply}]
+    agreement.check(g)
+    s = agreement.rewrite(g)
+    check(f"a rewrite that {label} is not used",
+          s["removed"] == [BAD] and reply not in s["content"] and "bestselling" not in s["content"], s)
+g = new_post()
+script[:] = [verdict(hallucination=BAD), {"text": "Dana Lee coaches. You will practise. The event is a Sem"}]
+agreement.check(g)
+s = agreement.rewrite(g)
+check("padding after the rewrite is dropped", "You will practise." in s["content"] and "Sem" not in
+      s["content"].replace("Seminar", ""), s)
+
 print("agreement: giving up")
 g = new_post()
 filler = "practise real interview questions"
-script[:] = [verdict(irrelevant=filler), {"text": "You will gain value one."},
+script[:] = [verdict(irrelevant=filler), {"text": "You will gain value one. Bring questions."},
              verdict(irrelevant="gain value one"), {"text": "Dana Lee won a big award. You will learn."},
              verdict(hallucination="won a big award", irrelevant="You will learn")]
 for step in (agreement.check, agreement.rewrite, agreement.check, agreement.rewrite, agreement.check):
