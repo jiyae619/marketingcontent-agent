@@ -1042,11 +1042,8 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
             post_data = self.rfile.read(content_length)
             data = json.loads(post_data.decode('utf-8'))
             
-            api_key = os.getenv('GEMINI_API_KEY') or data.get('api_key')
-            if not api_key:
-                self._json(400, {'error': 'GEMINI_API_KEY not set'})
-                return
-
+            # No API-key check here: despite the route's name, the generator is
+            # resolved below and may be local. Each provider checks its own key.
             platform = (data.get('platform') or '').lower()
             if platform not in VALID_PLATFORMS:
                 self._json(400, {'error': f'Unknown platform: {platform}'})
@@ -1170,7 +1167,9 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                             except Exception as log_err:
                                 print(f"[gen] log failed for {platform}: {log_err}")
                 else:
-                    result = {'error': gen.get('error') or f'No response from {gen_model}'}
+                    # Not a 200: the UI reads content[0] off any OK response.
+                    self._json(502, {'error': gen.get('error') or f'No response from {gen_model}'})
+                    return
 
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')

@@ -23,6 +23,7 @@ const LABEL = Object.fromEntries(PLATFORM_TABS.map((t) => [t.id, t.label]));
 // appears in seconds instead of after the longest one.
 const FASTEST_FIRST = ['x', 'whatsapp', 'kakaotalk', 'linkedin', 'instagram', 'circle'];
 const PENDING = 'Generating...';
+const NO_BACKEND = 'No response from the backend. Check that server.py is running (npm run start), then retry.';
 
 function statusOf(content) {
   if (content === PENDING) return 'pending';
@@ -100,12 +101,16 @@ function App() {
         });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
+        // server.py always explains its errors in JSON. A failure without a JSON
+        // body came from whatever sits in front of it: the Vite proxy answers an
+        // empty 500 when nothing is listening, a static host its own 404 page.
+        const errorData = await response.json().catch(() => null);
+        if (!errorData) throw new Error(NO_BACKEND);
         if (response.status === 422 && errorData.errors) {
           setFieldErrors(errorData.errors);
           throw new Error('Fix the highlighted fields');
         }
-        throw new Error(errorData.error || 'API request failed');
+        throw new Error(errorData.error || `API request failed (HTTP ${response.status})`);
       }
       setFieldErrors({});
 
