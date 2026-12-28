@@ -64,7 +64,8 @@ def _brief(facts):
              ("Date", facts.get("date")), ("Time", facts.get("time")),
              ("Place", facts.get("location")), ("Price", facts.get("price") or "not stated"),
              ("Registration link", facts.get("link")),
-             ("Topics", "; ".join(str(t) for t in facts.get("topics") or []))]
+             ("Topics", "; ".join(str(t) for t in facts.get("topics") or [])),
+             ("Notes", facts.get("notes"))]
     return "\n".join(f"{k}: {v}" for k, v in lines if v)
 
 

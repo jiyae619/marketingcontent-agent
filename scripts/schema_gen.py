@@ -465,6 +465,13 @@ _TRACK_RECORD = re.compile(
     r"|(?:다년간|수년간|수십 ?년간|오랜 (?:경험|경력)|풍부한 (?:경험|경력)|화려한 경력|수상 경력|베스트셀러)"
     r"|(?:수많은|수백 ?명|수천 ?명|수만 ?명)"
     r"|(?:업계|분야|최고의?|저명한|유명한?|베테랑|검증된|국내외|노련한) ?(?:최고의? ?)?(?:전문가|리더|강사|멘토|코치)", re.I)
+# "1명에게 무료 1:1 상담" in the brief became "register and get a free 1:1 session": an
+# offer for one person, promised to every reader of a paid event.
+_FREE = re.compile(r"\bfree\b|무료", re.I)
+_LIMIT = re.compile(
+    r"\d+ ?(?:명|분께|분에게)|한 ?(?:명|분께|분에게)|선착순|추첨"
+    r"|\b(?:one|\d+) (?:lucky |selected )?(?:person|people|attendees?|participants?|winners?)\b"
+    r"|\bfirst (?:one|\d+)\b|\braffle\b", re.I)
 _PRICE = re.compile(r"\bfree\b|\$|₩|무료|\d+ ?원", re.I)
 
 
@@ -512,6 +519,9 @@ def _logistics_claim(sentence, facts, grounded, is_cta=False):
     m = _PRICE.search(sentence)
     if m and not (price and (m.group(0).lower() in price or m.group(0).lower() in g)):
         return "price"
+    if _FREE.search(sentence) and not _FREE.search(price) \
+            and _LIMIT.search(grounded) and not _LIMIT.search(sentence):
+        return "limited offer"
     m = _TRACK_RECORD.search(sentence)
     if m and m.group(0).lower() not in g:
         return "track record"
@@ -553,7 +563,7 @@ def scrub_prose(prose, facts):
         for sent in (x for x in _SENT_SPLIT.split(text or "") if x.strip()):
             why = _logistics_claim(sent, facts, grounded, is_cta)
             if why:
-                flags.append(("invented_claim" if why == "track record" else "invented_logistics", f"{why}: {sent.strip()[:70]}"))
+                flags.append(("invented_claim" if why in ("track record", "limited offer") else "invented_logistics", f"{why}: {sent.strip()[:70]}"))
             else:
                 kept.append(sent.strip())
         return " ".join(kept)
@@ -562,6 +572,10 @@ def scrub_prose(prose, facts):
     out["hook"] = clean(prose.get("hook"))
     out["body"] = [b for b in (clean(x) for x in (prose.get("body") or [])) if b]
     out["cta"] = clean(prose.get("cta"), is_cta=True)
+    if facts.get("price") and not _FREE.search(facts["price"]):
+        # A tag has no room for "one person only", so #무료상담 on a paid event misleads.
+        out["hashtags"] = [t for t in (prose.get("hashtags") or [])
+                           if not re.search(r"무료|^#?free(?!lanc)", t, re.I)]
     ko = is_korean(grounded + (prose.get("hook") or ""))
     if not out["hook"]:
         out["hook"] = _code_hook(facts, ko)
@@ -658,6 +672,8 @@ def _finish(platform, facts, brief, model_id):
                              or facts.get("event_type"),
                "person": facts.get("person"),
                "topics": facts.get("topics") or []}
+    if facts.get("notes"):
+        payload["notes"] = facts["notes"]
     prose, err = call(model_id, prose_system(platform, spec),
                       "Facts:\n" + json.dumps(payload, ensure_ascii=False),
                       prose_schema(spec))
@@ -738,7 +754,8 @@ def rewrite_prose(platform, facts, prose, objections, model_id):
         ask = json.dumps({"text": text,
                           "problems": [{"words": o["quote"], "why": _PROBLEM[o["category"]]} for o in hits],
                           "facts": {"event_type": event_label(facts.get("event_type"), is_korean(text)),
-                                    "person": facts.get("person"), "topics": facts.get("topics") or []}},
+                                    "person": facts.get("person"), "topics": facts.get("topics") or [],
+                                    **({"notes": facts["notes"]} if facts.get("notes") else {})}},
                          ensure_ascii=False)
         got, err = call(model_id, system, ask, {
             "type": "object", "additionalProperties": False, "required": ["text"],

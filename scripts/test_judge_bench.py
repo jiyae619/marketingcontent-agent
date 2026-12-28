@@ -60,6 +60,11 @@ check("no brief: no verdict and no model call", v["agreed"] is None and len(sent
 reply["text"] = '{"hallucination": {"found": false, "quote": ""}}'
 v = judge.check(POST, "x", source_brief="b")
 check("a missing answer is no verdict, never agreement", v["agreed"] is None)
+KO_BRIEF = "Notes: 25년 미국 커리어 경력을 쌓은 이시안 코치"
+for q, real in (("25년의 미국 커리어 경험을 바탕으로", False), ("30년의 미국 커리어 경험을 바탕으로", True),
+                ("25년간 구글과 애플에서 채용을 총괄한", True)):
+    check(f"a reworded number from the brief is not an invention: {q}",
+          judge._restates(q, KO_BRIEF) is not real)
 reply["text"] = "sorry"
 check("unparseable is no verdict", judge.check(POST, "x", source_brief="b")["agreed"] is None)
 check("judge runs at temperature 0", sent[-1]["temperature"] == 0)

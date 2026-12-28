@@ -123,6 +123,9 @@ def main():
           bf.validate({**OK, "map_url": "maps.google.com"})[1].get("map_url"))
     # A venue is required, so there is always a venue to derive from; but a
     # blank one must not produce a URL that searches for nothing.
+    for loc, has in (("온라인 줌", False), ("Zoom", False), ("Online (Google Meet)", False),
+                     ("시애틀 대학교 + 온라인", True)):
+        check(f"map only for a real place: {loc}", bool(bf.map_url_for(loc)) == has)
     check("no venue means no map url",
           bf.validate({"event_type": "x", "date": "2026-09-14"})[0]["map_url"] is None)
 

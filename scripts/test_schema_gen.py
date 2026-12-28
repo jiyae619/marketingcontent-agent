@@ -232,6 +232,28 @@ def main():
     check("a claim that comes from the topics is kept",
           body_of("Hear how award-winning design gets made.", {**DANA, "topics": ["Award-winning design"]}) != "")
 
+    # --- a real Korean brief, with notes typed into the agenda box ------------
+    from schema_gen import facts_from_fields, compose
+    note = ("25년 미국 커리어 경력을 쌓은 이시안 코치와 함께하는 온라인 웨비나. 1명에게 무료 1:1 상담 "
+            "혜택 제공 ($400불 가량) 실제 레쥬메 라이브 첨삭 및 모의 인터뷰 진행예정. 많이 참석")
+    f, grounded, err = facts_from_fields(
+        {"event_type": "웨비나", "person": "이시안", "date": "2027-01-14", "time": "14:18",
+         "timezone": "EST", "location": "온라인 줌", "price_kind": "paid", "price": "50",
+         "currency": "USD", "topics": ["2027년 새해를 맞이하여 커리어 코칭 서비스를 시작할 예정.", note,
+                                       "모의 인터뷰"]}, ko=True)
+    limited = "1명의 참가자에게는 약 400달러 상당의 무료 1:1 상담 혜택이 제공됩니다."
+    post, _, fl = compose("instagram", f, grounded, {
+        "hook": "이시안 코치의 25년 경력을 만나보세요!", "body": [limited],
+        "cta": "지금 등록하고 무료 1:1 상담 혜택을 받으세요.",
+        "hashtags": ["커리어코칭", "웨비나", "무료상담", "이시안코치", "커리어성장", "모의인터뷰"]})
+    check("sentences typed as agenda are not printed", "많이 참석" not in post and "• 모의 인터뷰" in post, post)
+    check("facts in the notes still count as given", "25년 경력" in post, post)
+    check("an offer for one person is not promised to everyone",
+          "혜택을 받으세요" not in post and "지금 신청하세요." in post, post)
+    check("the same offer with its limit is kept", limited in post, post)
+    check("no 'free' hashtag on a paid event", "#무료상담" not in post and "#웨비나" in post, post)
+    check("no map for an online event", f["map_url"] is None, f)
+
     # --- restyle guard vs the enum ------------------------------------------
     # After the 9->3 trim the displayed label wasn't in the grounded string, so
     # every channel flagged the event's OWN name as a restyle.

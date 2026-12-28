@@ -368,6 +368,20 @@ def language_mix(content):
     return None
 
 
+def _restates(quote, brief):
+    """True if every number in the quote is in the brief and so are at least half its
+    words. The judge called "25년의 미국 커리어 경험" invented against a brief saying
+    "25년 미국 커리어 경력". Quotes without a number are left to the judge."""
+    nums = re.findall(r"\d+", quote)
+    if not nums or not set(nums) <= set(re.findall(r"\d+", brief)):
+        return False
+    words, known = re.findall(r"\w+", quote.lower()), set(re.findall(r"\w+", brief.lower()))
+    # Korean particles: 25년의 matches 25년.
+    hits = [w for w in words if any(w == k or (len(k) > 1 and w.startswith(k) and len(w) - len(k) <= 2
+                                               and _HANGUL.search(w)) for k in known)]
+    return len(hits) * 2 >= len(words)
+
+
 def check(content, platform, *, model=None, generator_model=None, source_brief=None):
     """Yes/no review of a draft. Same judge selection rules as judge().
 
@@ -415,6 +429,8 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
             why = "quote is not in the draft"
         elif cat == "hallucination" and quote_in(quote, source_brief):
             why = "quote is in the brief"
+        elif cat == "hallucination" and _restates(quote, source_brief):
+            why = "quote restates a number from the brief"
         if why:
             out["dropped"].append({"category": cat, "quote": quote, "why": why})
         else:

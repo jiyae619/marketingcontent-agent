@@ -26,6 +26,7 @@ const FALLBACK_SPEC = {
         { name: 'currency', kind: 'enum', required: false, label_en: 'Currency', label_ko: '통화' },
         { name: 'link', kind: 'url', required: false, label_en: 'Link', label_ko: '링크' },
         { name: 'topics', kind: 'list', required: false, label_en: 'Agenda', label_ko: '주제' },
+        { name: 'notes', kind: 'notes', required: false, label_en: 'Notes', label_ko: '추가 정보' },
     ],
     event_types: [
         { key: 'seminar', en: 'Seminar', ko: '세미나' },
@@ -111,6 +112,18 @@ export function BriefForm({ values, onChange, errors = {}, disabled }) {
                     {spec.timezones.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
             );
+        } else if (f.kind === 'notes') {
+            control = (
+                <textarea
+                    id={id} rows={3} disabled={disabled}
+                    className="content-input"
+                    placeholder={ko
+                        ? '연사 소개, 혜택, 조건 등. 글에 그대로 실리지 않습니다'
+                        : 'Speaker background, offers, conditions. Not printed as typed'}
+                    value={values.notes ?? ''}
+                    onChange={set('notes')}
+                />
+            );
         } else if (f.kind === 'list') {
             // One agenda item per line. The server splits and trims; this does not
             // parse, so a stray comma cannot become two topics.
@@ -118,7 +131,7 @@ export function BriefForm({ values, onChange, errors = {}, disabled }) {
                 <textarea
                     id={id} rows={3} disabled={disabled}
                     className="content-input"
-                    placeholder={ko ? '한 줄에 하나씩' : 'One per line'}
+                    placeholder={ko ? '짧게, 한 줄에 하나씩 (예: 이력서 첨삭)' : 'Short items, one per line'}
                     value={values.topics_text ?? (values.topics || []).join('\n')}
                     onChange={(e) => onChange({
                         ...values,
