@@ -287,3 +287,128 @@ def judge(content, platform, *, model=None, generator_model=None, source_brief=N
         verdict["overall"] = None
         verdict["safety_pass"] = None
     return verdict
+
+
+# --- yes/no checks -----------------------------------------------------------
+# Replaces the 0-100 verdict for local judges. On the golden set qwen3.5:4b scored
+# one identical post 89, 75 and 45, so no pass mark on that number can define
+# agreement. Here the judge answers yes/no and must quote the words it objects to;
+# code then verifies the quote. Agreement = no objection survives.
+#
+# Short answers are also the speed fix: local time is nearly all token generation,
+# and judge() asks for several sentences per criterion.
+CHECKS = {
+    "hallucination": "Does the draft state a specific fact that the brief does not contain: a date, "
+                     "time, price, place, platform, name, job title, number or promise?",
+    "irrelevant":    "Does the draft contain a filler sentence that could be pasted into any "
+                     "event's post because it says nothing about this one?",
+    "ai_slop":       "Does the draft contain a cliche or empty hype that a person would not "
+                     "say out loud?",
+}
+# kr_en_register is answered by language_mix() instead of a model. That covers the
+# wrong language only; wrong formality is left to the human reviewer.
+
+_CHECK_SYSTEM = (
+    "You check event marketing drafts against the brief they were written from. "
+    "Drafts may be in Korean or English. Answer each question independently:\n"
+    + "\n".join(f"- {cat}: {q}" for cat, q in CHECKS.items())
+    + "\nIf yes, set found to true and copy the worst offending words into quote, exactly as "
+      "they appear in the draft, in the draft's language, 15 words at most. If no, set found "
+      "to false and quote to an empty string. Greetings, invitations to register, and the "
+      "brief's facts reworded or translated are not problems. Most drafts have no problem on "
+      "most questions. Return only JSON."
+)
+
+_HANGUL = re.compile(r"[가-힣]")
+
+
+def check_schema(cap_quote=False):
+    quote = {"type": "string", **({"maxLength": 160} if cap_quote else {})}
+    item = {"type": "object",
+            "properties": {"found": {"type": "boolean"}, "quote": quote},
+            "required": ["found", "quote"], "additionalProperties": False}
+    return {"type": "object", "properties": {c: item for c in CHECKS},
+            "required": list(CHECKS), "additionalProperties": False}
+
+
+def _norm(text):
+    """Letters and digits only, so quoting style and markdown cannot break a match."""
+    return re.sub(r"[\W_]+", "", (text or "").lower())
+
+
+def quote_in(quote, text):
+    """True if every part of the quote is really in the text ('a ... b' has two parts)."""
+    parts = [_norm(p) for p in re.split(r"\.{3}|…", quote or "")]
+    parts = [p for p in parts if p]
+    return bool(parts) and all(p in _norm(text) for p in parts)
+
+
+def language_mix(content):
+    """First full sentence written in the other language than the post, else None.
+
+    Names, titles and hashtags in the other script are normal here, so only a run
+    of 5+ words with no word of the post's own language counts.
+    """
+    plain = re.sub(r"https?://\S+|#\S+", " ", content or "")
+    ko = len(_HANGUL.findall(plain)) > len(re.findall(r"[A-Za-z]", plain)) / 2
+    for s in re.split(r"(?<=[.!?。])\s+|\n+", plain):
+        words = re.findall(r"[A-Za-z가-힣']+", s)
+        has_ko, has_en = bool(_HANGUL.search(s)), bool(re.search(r"[A-Za-z]", s))
+        if len(words) >= 5 and s.strip()[-1:] in ".!?。" and (
+                has_en and not has_ko if ko else has_ko and not has_en):
+            return s.strip()
+    return None
+
+
+def check(content, platform, *, model=None, generator_model=None, source_brief=None):
+    """Yes/no review of a draft. Same judge selection rules as judge().
+
+    agreed      True when no objection survived, False when one did, None when the
+                judge could not answer (call failed, answers missing, or no brief).
+    objections  [{category, quote}] that hold up: what the writer should fix.
+    dropped     objections code rejected, each with why.
+    """
+    key, label, model_id, fn = resolve_judge(model, generator_model)
+    out = {"judge_key": key, "judge_label": label, "judge_model": model_id,
+           "ok": True, "agreed": None, "objections": [], "dropped": [], "error": None,
+           "latency_ms": 0, "output_tokens": 0}
+    mixed = language_mix(content)
+    if mixed:
+        out["objections"].append({"category": "kr_en_register", "quote": mixed})
+    if not (source_brief or "").strip():
+        out["error"] = "no source brief, so facts cannot be checked"
+        return out
+
+    # Instructions, then brief, then draft: the part that never changes comes first,
+    # so Ollama can reuse its processed prompt from one draft to the next.
+    kwargs = {"model": model_id, "system": _CHECK_SYSTEM, "temperature": 0,
+              "json_schema": check_schema(cap_quote=fn is providers.call_local)}
+    if fn is providers.call_local:
+        kwargs.update(json_mode=True, max_tokens=500)
+    res = fn(f"BRIEF:\n{source_brief}\n\nDRAFT ({platform}):\n{content}", **kwargs)
+    out["latency_ms"], out["output_tokens"] = res.get("latency_ms"), res.get("output_tokens")
+    if not res.get("ok"):
+        out.update(ok=False, error=res.get("error"))
+        return out
+    parsed = _extract_json(res.get("text"))
+    answers = parsed if isinstance(parsed, dict) else {}
+    missing = [c for c in CHECKS if not isinstance(answers.get(c), dict)
+               or not isinstance(answers[c].get("found"), bool)]
+    if missing:
+        out["error"] = "no answer for: " + ", ".join(missing)
+        return out
+    for cat in CHECKS:
+        if not answers[cat]["found"]:
+            continue
+        quote = str(answers[cat].get("quote") or "").strip()
+        why = None
+        if not quote_in(quote, content):
+            why = "quote is not in the draft"
+        elif cat == "hallucination" and quote_in(quote, source_brief):
+            why = "quote is in the brief"
+        if why:
+            out["dropped"].append({"category": cat, "quote": quote, "why": why})
+        else:
+            out["objections"].append({"category": cat, "quote": quote})
+    out["agreed"] = not out["objections"]
+    return out
