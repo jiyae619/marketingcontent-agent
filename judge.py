@@ -299,7 +299,8 @@ def judge(content, platform, *, model=None, generator_model=None, source_brief=N
 # and judge() asks for several sentences per criterion.
 CHECKS = {
     "hallucination": "Does the draft state a specific fact that the brief does not contain: a date, "
-                     "time, price, place, platform, name, job title, number or promise?",
+                     "time, price, place, platform, name, job title, number or promise, or a claim "
+                     "about the speaker's experience, past results, or who else will attend?",
     "irrelevant":    "Does the draft contain a filler sentence that could be pasted into any "
                      "event's post because it says nothing about this one?",
     "ai_slop":       "Does the draft contain a cliche or empty hype that a person would not "

@@ -54,9 +54,9 @@ def verdict(**found):
 FIELDS = {"event_type": "seminar", "person": "Dana Lee", "date": "2027-03-10", "time": "14:00", "timezone": "PST",
           "location": "Town Hall", "topics": ["resume writing", "interviews"], "ko": False}
 PROSE = {"hook": "Get ready for interviews with Dana Lee.",
-         "body": ["Dana Lee wrote three bestselling books. You will practise real interview questions."],
+         "body": ["Dana Lee wrote three cooking books. You will practise real interview questions."],
          "cta": "Save your seat.", "hashtags": ["careers", "resume", "interviews"]}
-BAD = "wrote three bestselling books"
+BAD = "wrote three cooking books"
 
 
 def new_post(prose=PROSE):
@@ -112,14 +112,14 @@ check("a rewrite that keeps the bad words loses that sentence only",
       BAD not in s["content"] and "practise real interview questions" in s["content"]
       and s["removed"] == [BAD], s)
 
-for label, reply in (("swaps a word but keeps the claim", "Dana Lee has three bestselling books. You will practise."),
+for label, reply in (("swaps a word but keeps the claim", "Dana Lee has three cooking books. You will practise."),
                      ("is cut off", "You will practise real questions and also a Sem")):
     g = new_post()
     script[:] = [verdict(hallucination=BAD), {"text": reply}]
     agreement.check(g)
     s = agreement.rewrite(g)
     check(f"a rewrite that {label} is not used",
-          s["removed"] == [BAD] and reply not in s["content"] and "bestselling" not in s["content"], s)
+          s["removed"] == [BAD] and reply not in s["content"] and "cooking" not in s["content"], s)
 g = new_post()
 script[:] = [verdict(hallucination=BAD), {"text": "Dana Lee coaches. You will practise. The event is a Sem"}]
 agreement.check(g)

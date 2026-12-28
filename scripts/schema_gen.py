@@ -444,6 +444,27 @@ _VENUE_WORD = re.compile(
 _IN_PLACE = re.compile(r"\b(?:in|at)\s+(?:the\s+)?([A-Z][\w'-]+(?:,?\s+[A-Z][\w'-]+)*)")
 _KO_HELD_AT = re.compile(r"([가-힣A-Za-z]+(?: [가-힣A-Za-z]+)?)에서\s*(?:열|개최|진행|시작|만나)")
 _KO_GENERIC_PLACE = {"자리", "이곳", "현장", "세션", "행사", "이번", "세미나", "웨비나", "컨퍼런스", "여기"}
+# Who the speaker is and what they have achieved. The form has no field for it, so any
+# such claim is invented unless a topic says it. The local judge passed "helped
+# countless professionals" and "years of experience" in a live run.
+_RANK = (r"(?:industry|leading|renowned|world-renowned|acclaimed|seasoned|top|veteran|"
+         r"well-known|world-class|award-winning|best-?selling|certified|experienced)")
+_ROLE = r"(?:experts?|leaders?|veterans?|authorit(?:y|ies)|professionals?|speakers?|coach(?:es)?|mentors?|authors?|instructors?)"
+_CROWD = r"(?:countless|numerous|hundreds of|thousands of|dozens of|millions of)"
+_TRACK_RECORD = re.compile(
+    rf"\b(?:years|decades) of (?:[\w-]+ ){{0,3}}(?:experience|expertise)\b"
+    rf"|\b{_CROWD} (?:[\w-]+ ){{0,2}}(?:professionals|people|candidates|clients|students|"
+    rf"attendees|companies|teams|leaders|founders|careers|job seekers|participants)\b"
+    rf"|\b(?:award-winning|best-?selling|world-renowned|renowned|acclaimed)\b"
+    rf"|\b{_RANK} (?:{_RANK} )?{_ROLE}\b"
+    r"|\bworld['’]s (?:leading|top|best|premier)\b"
+    # Only after with/from/by: "for leaders who are new to managing" is the audience.
+    r"|\b(?:with|from|by) (?:\w+ )?(?:experts?|leaders?|mentors?|coach(?:es)?|veterans?) who (?:have|has|are|is)\b"
+    r"|\b(?:someone|entrepreneurs|founders|peers) who (?:has|have) (?:successfully |already )?(?:navigated|built|led|scaled|done|been)\b"
+    r"|(?:전문가|리더|업계 관계자)(?:들과|들이|들의|들을|들에게)"
+    r"|(?:다년간|수년간|수십 ?년간|오랜 (?:경험|경력)|풍부한 (?:경험|경력)|화려한 경력|수상 경력|베스트셀러)"
+    r"|(?:수많은|수백 ?명|수천 ?명|수만 ?명)"
+    r"|(?:업계|분야|최고의?|저명한|유명한?|베테랑|검증된|국내외|노련한) ?(?:최고의? ?)?(?:전문가|리더|강사|멘토|코치)", re.I)
 _PRICE = re.compile(r"\bfree\b|\$|₩|무료|\d+ ?원", re.I)
 
 
@@ -461,7 +482,7 @@ def _grounded_text(facts):
 
 
 def _logistics_claim(sentence, facts, grounded, is_cta=False):
-    """Return why a sentence claims a date/time/place/price the facts don't make,
+    """Return why a sentence claims a date/time/place/price/track record the facts don't make,
     or None. Anything the details block already states is allowed through."""
     g = grounded.lower()
     nums = set(_DIGITS.findall(grounded))
@@ -491,7 +512,20 @@ def _logistics_claim(sentence, facts, grounded, is_cta=False):
     m = _PRICE.search(sentence)
     if m and not (price and (m.group(0).lower() in price or m.group(0).lower() in g)):
         return "price"
+    m = _TRACK_RECORD.search(sentence)
+    if m and m.group(0).lower() not in g:
+        return "track record"
     return None
+
+
+def _drop_title(text, person, grounded):
+    """"with industry expert Dana Lee" -> "with Dana Lee". Only the invented title goes,
+    so a good opening line is not deleted for two words."""
+    if not (text and person):
+        return text
+    return re.sub(rf"\b(?:the |our |an? )?(?:{_RANK} )+(?:{_ROLE},? )?(?={re.escape(person)})",
+                  lambda m: m.group(0) if m.group(0).strip().lower() in grounded.lower() else "",
+                  text, flags=re.I)
 
 
 def _code_hook(facts, ko):
@@ -515,10 +549,11 @@ def scrub_prose(prose, facts):
 
     def clean(text, is_cta=False):
         kept = []
+        text = _drop_title(text, (facts.get("person") or "").strip(), grounded)
         for sent in (x for x in _SENT_SPLIT.split(text or "") if x.strip()):
             why = _logistics_claim(sent, facts, grounded, is_cta)
             if why:
-                flags.append(("invented_logistics", f"{why}: {sent.strip()[:70]}"))
+                flags.append(("invented_claim" if why == "track record" else "invented_logistics", f"{why}: {sent.strip()[:70]}"))
             else:
                 kept.append(sent.strip())
         return " ".join(kept)

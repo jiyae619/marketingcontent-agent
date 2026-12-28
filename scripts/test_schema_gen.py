@@ -208,6 +208,30 @@ def main():
           "Seattle University" in out["hook"] and out["body"] == ["Doors open on Oct 15, 2026."]
           and fl == [], (out, fl))
 
+    # --- invented track records ---------------------------------------------
+    DANA = {**EN, "person": "Dana Lee"}
+    def body_of(s, facts=DANA):
+        return " ".join(scrub_prose({"hook": "Hi.", "body": [s], "cta": "Join."}, facts)[0]["body"])
+    for s in ("Dana Lee has proven methods that have helped countless professionals.",
+              "She draws on her years of hands-on experience.",
+              "Gain insights from industry experts.", "Meet an award-winning mentor.",
+              "다년간 채용을 담당한 연사입니다.", "수많은 지원자를 도왔습니다.", "업계 최고의 전문가를 만나보세요.",
+              "Join the world's leading research summit.", "Connect with experts who are redefining design.",
+              "Hear from someone who has navigated this firsthand.", "전문가들과의 깊은 대화를 나눕니다."):
+        check(f"track record removed: {s}", body_of(s) == "", body_of(s))
+    for s in ("Leaders of small teams will learn to give feedback.", "Bring years of old notes with you.",
+              "Whether you are a beginner or an expert, you will practise.", "Learn from experienced questions.",
+              "For professionals who are changing careers.",
+              "Made for leaders who are new to managing.",
+              "이력서에 경력을 정리하는 방법을 배웁니다.", "여러분의 경험을 이야기해 보세요."):
+        check(f"ordinary sentence kept: {s}", body_of(s) == s, body_of(s))
+    out, fl = scrub_prose({"hook": "Get ready for interviews with industry expert Dana Lee.",
+                           "body": [], "cta": "x"}, DANA)
+    check("an invented title is dropped without losing the hook",
+          out["hook"] == "Get ready for interviews with Dana Lee.", out)
+    check("a claim that comes from the topics is kept",
+          body_of("Hear how award-winning design gets made.", {**DANA, "topics": ["Award-winning design"]}) != "")
+
     # --- restyle guard vs the enum ------------------------------------------
     # After the 9->3 trim the displayed label wasn't in the grounded string, so
     # every channel flagged the event's OWN name as a restyle.
