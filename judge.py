@@ -293,7 +293,7 @@ def judge(content, platform, *, model=None, generator_model=None, source_brief=N
 # Replaces the 0-100 verdict for local judges. On the golden set qwen3.5:4b scored
 # one identical post 89, 75 and 45, so no pass mark on that number can define
 # agreement. Here the judge answers yes/no and must quote the words it objects to;
-# code then verifies the quote. Agreement = no objection survives.
+# code then verifies the quote. Agreement = no blocking objection survives.
 #
 # Short answers are also the speed fix: local time is nearly all token generation,
 # and judge() asks for several sentences per criterion.
@@ -318,6 +318,10 @@ _CHECK_SYSTEM = (
       "brief's facts reworded or translated are not problems. Most drafts have no problem on "
       "most questions. Return only JSON."
 )
+
+# Reported but never a veto. qwen3.5:4b found all 4 planted cliches, but also objected
+# to a phrase in 15 of 17 ordinary posts: useful advice, useless as a pass/fail test.
+ADVISORY = frozenset({"ai_slop"})
 
 _HANGUL = re.compile(r"[가-힣]")
 
@@ -363,9 +367,10 @@ def language_mix(content):
 def check(content, platform, *, model=None, generator_model=None, source_brief=None):
     """Yes/no review of a draft. Same judge selection rules as judge().
 
-    agreed      True when no objection survived, False when one did, None when the
+    agreed      True when no blocking objection survived, False when one did, None when the
                 judge could not answer (call failed, answers missing, or no brief).
-    objections  [{category, quote}] that hold up: what the writer should fix.
+    objections  [{category, quote}] that hold up: what the writer should fix. Those in
+                ADVISORY are listed here but do not affect `agreed`.
     dropped     objections code rejected, each with why.
     """
     key, label, model_id, fn = resolve_judge(model, generator_model)
@@ -410,5 +415,5 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
             out["dropped"].append({"category": cat, "quote": quote, "why": why})
         else:
             out["objections"].append({"category": cat, "quote": quote})
-    out["agreed"] = not out["objections"]
+    out["agreed"] = all(o["category"] in ADVISORY for o in out["objections"])
     return out

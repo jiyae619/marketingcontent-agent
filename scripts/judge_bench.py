@@ -6,7 +6,7 @@ the golden set. Local only: refuses to start unless LOCAL_ONLY=true.
 
   found      planted defects the judge actually quoted. Objecting to something
              else in the same post does not count.
-  passed     clean samples with no objection. These are ordinary generated posts
+  passed     clean samples with no blocking objection (tone notes do not block). These are ordinary generated posts
              and some contain unlabelled invented facts, so every objection to one
              is listed at the end for a person to rule on.
   flips      repeated samples whose agree/disagree answer changed between runs
