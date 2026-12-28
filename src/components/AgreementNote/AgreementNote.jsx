@@ -15,7 +15,6 @@ const HEADLINE = {
   rewriting: 'Rewriting what the judge flagged',
   agreed: 'Writer and judge agree',
   not_agreed: 'Writer and judge did not agree',
-  unsure: 'The judge was not sure. Please check the facts',
   unchecked: 'Not checked by the judge',
 };
 

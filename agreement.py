@@ -2,7 +2,7 @@
 
     draft -> judge.check() -> agreed                      shown to the human
                            -> object -> rewrite -> check  at most MAX_REWRITES times
-                           -> unsure                      shown, marked as such
+                           -> no answer                   shown, marked unchecked
 
 Agreement never means "approved": every outcome ends at the human reviewer, and a
 post the two models could not settle is shown with the reasons, never hidden.
@@ -93,9 +93,9 @@ def check(generation_id):
     prose = row["prose"]
     v = judge.check(schema_gen.shown_prose(gen["platform"], prose), gen["platform"],
                     model="local", generator_model=gen["model"], source_brief=_brief(facts))
-    if v["agreed"] is None and not v["unknown"]:
+    if v["agreed"] is None:
         return _state(row, v["error"])   # not saved, so the next check tries again
-    verdict = {True: "agreed", False: "object", None: "unsure"}[v["agreed"]]
+    verdict = "agreed" if v["agreed"] else "object"
     content, removed = row["content"], row["removed"]
     invented = [o["quote"] for o in v["objections"] if o["category"] == "hallucination"]
     if (verdict == "object" and row["round"] >= MAX_REWRITES and invented

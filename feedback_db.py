@@ -249,7 +249,7 @@ CREATE TABLE IF NOT EXISTS agreement_rounds (
     round         INTEGER NOT NULL,
     prose         TEXT NOT NULL,   -- JSON: the model-written parts only
     content       TEXT NOT NULL,   -- the finished post for this round
-    verdict       TEXT,            -- agreed | object | unsure
+    verdict       TEXT,            -- agreed | object
     objections    TEXT,            -- JSON: [{category, quote}]
     removed       TEXT,            -- JSON: quotes whose sentence code deleted
     judge_model   TEXT,
@@ -538,7 +538,7 @@ def judge_vs_human() -> Dict:
             FROM agreement_rounds r
             JOIN feedback_events f ON f.id = (SELECT MIN(id) FROM feedback_events
                                               WHERE generation_id = r.generation_id)
-            WHERE r.verdict IN ('agreed', 'object')
+            WHERE r.verdict IS NOT NULL
               AND r.round = (SELECT MAX(round) FROM agreement_rounds
                              WHERE generation_id = r.generation_id)
         """).fetchall()

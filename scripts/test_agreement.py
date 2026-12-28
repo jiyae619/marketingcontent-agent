@@ -47,10 +47,8 @@ if getattr(judge, "call_local", None) is real:
 
 
 def verdict(**found):
-    """judge reply: category=quote is a problem; category=None is 'unknown'."""
-    return {c: {"quote": found.get(c) or "",
-                "answer": "no" if c not in found else "yes" if found[c] else "unknown"}
-            for c in judge.CHECKS}
+    """judge reply: category=quote is a problem."""
+    return {c: {"found": c in found, "quote": found.get(c, "")} for c in judge.CHECKS}
 
 
 FIELDS = {"event_type": "seminar", "person": "Dana Lee", "date": "2027-03-10", "time": "14:00", "timezone": "PST",
@@ -85,9 +83,6 @@ g = new_post()
 script[:] = [verdict(ai_slop="Get ready for interviews")]
 s = agreement.check(g)
 check("tone is a note, not a veto", s["status"] == "agreed" and s["notes"] and not s["objections"], s)
-g = new_post()
-script[:] = [verdict(hallucination=None)]
-check("unknown goes to the human as unsure", agreement.check(g)["status"] == "unsure")
 g = new_post()
 script[:] = [{"fail": "connection refused"}, verdict()]
 s = agreement.check(g)
