@@ -81,6 +81,31 @@ try:
 except ValueError:
     check("a mark needs one of the picked reasons", True)
 
+ex = {e["quote"]: e for e in L.collect("judge")}
+check("a made-up line about the speaker also teaches the title check", ex["She once coached the national team."]["person"])
+check("letting a claim through teaches the title check only with what the brief said", "brief" not in ex["reviews resumes live"]
+      and "stated" not in L.render("judge", [ex["reviews resumes live"]]))
+FIELDS["notes"] = "Dana has a PhD in biology."
+g, t = post("Dr. Dana Lee reviews your resume.", [{"category": "hallucination", "quote": "Dr. Dana Lee reviews your resume."}], "object")
+_f, _g, _ = schema_gen.facts_from_fields(FIELDS, ko=False)
+t2, p2, _ = schema_gen.compose("linkedin", _f, _g, {"hook": "Get your resume ready.", "body": ["Dana Lee reviews your resume."],
+                                                    "cta": "Save your seat.", "hashtags": ["a", "b", "c"]})
+db.add_agreement_round(g, 1, p2, t2)
+db.finish_agreement_round(g, 1, verdict="agreed", objections=[], judge_model="judge:4b", prose=p2, content=t2, removed=[])
+db.log_feedback(generation_id=g, platform="linkedin", verdict="approve", original_content=t2, final_content=t2)
+check("a title that stayed out teaches nothing", not any(e["generation_id"] == g for e in L.collect("judge")))
+db.log_feedback(generation_id=g, platform="linkedin", verdict="edit", original_content=t2, final_content=t, flag_categories=["omission"])
+back = L.collect("judge")[0]
+check("a title the reviewer puts back was wrongly flagged", (back["generation_id"], back["kind"], back["round"], back["brief"])
+      == (g, "fine", 0, "Dana has a PhD in biology."), back)
+check("the title check is told what the brief said", 'Brief: "Dana has a PhD in biology."' in L.render("judge", [back])["stated"])
+check("its test uses the round that had the title", "Dr. Dana Lee" in L._judge_cases(
+    {"examples": [back], "text": {"all": ""}})[-1][1][1])
+del FIELDS["notes"]
+with db._connect() as c:   # the counts below start from five reviews
+    c.execute("DELETE FROM feedback_flags WHERE event_id IN (SELECT id FROM feedback_events WHERE generation_id = ?)", (g,))
+    c.execute("DELETE FROM feedback_events WHERE generation_id = ?", (g,))
+
 print("learning: when it suggests")
 check("nothing before 10 reviews", L.maybe_propose() == [] and L.state()["roles"][0]["reviews"] == 5, L.state())
 for i in range(5):
@@ -91,12 +116,25 @@ check("a suggestion changes nothing by itself", db.active_lesson("writer") == {}
 
 print("learning: testing and using it")
 real = providers.call_local
+SPEAKERS = json.load(open(L.judge_bench.SPEAKERS))["cases"]
+lists, stated = [], []
 seen, fixes, mode = [], [], {"writer": "good", "judge": "good"}
 
 
 def fake(prompt, *, model, system=None, **kw):
-    if system == judge._LIST_SYSTEM:   # tested in test_judge_bench.py
-        return {"ok": True, "text": '{"people": []}', "output_tokens": 1}
+    if system.startswith(judge._LIST_SYSTEM):   # its answers are tested in test_judge_bench.py
+        lists.append(system)
+        if mode["judge"] == "down":
+            return {"ok": False, "error": "connection refused"}
+        claim = next((c["claim"] for c in SPEAKERS if c["claim"] and c["claim"] in prompt), None)
+        return {"ok": True, "output_tokens": 1, "text": json.dumps(
+            {"people": [{"person": "Dana Lee", "phrase": claim}] if claim else []})}
+    if system.startswith(judge._STATED_SYSTEM):
+        stated.append(system)
+        brief = prompt.split("\n\nCLAIM")[0]
+        made_up = any(c["claim"] and c["brief"] in brief and brief.endswith(c["brief"]) for c in SPEAKERS)
+        trusting = mode["judge"] == "trusting" and "past decisions" in system
+        return {"ok": True, "text": json.dumps({"stated": trusting or not made_up}), "output_tokens": 1}
     seen.append((model, system))
     taught = "The user disliked" in system or "past decisions" in system
     if model == "judge:4b":
@@ -164,6 +202,8 @@ L.act("use", j["id"])
 check("using it adds the examples to the live judge", "national team" in db.active_lesson("judge")["all"])
 judge.check("A draft.", "x", model="local", generator_model="writer:1b", source_brief="b")
 check("the live judge is sent them", "national team" in seen[-1][1])
+check("and so is its step for titles", db.active_lesson("judge")["watch"] == ["She once coached the national team."]
+      and "national team" in db.active_lesson("judge")["stated"] and "national team" not in lists[-1])
 L.act("undo", j["id"])
 check("undo removes them", db.active_lesson("judge") == {})
 mode["writer"] = "parrot"
@@ -210,4 +250,21 @@ mode["judge"] = "strict"
 j = run("judge")
 check("a judge change that blocks clean posts fails",
       j["status"] == "failed" and j["result"]["after"]["passed"] == 0, j["result"])
+check("title cases are part of the judge's test", j["result"]["titles_made_up"] == 15 and j["result"]["titles_true"] == 21, j["result"])
+for name, want in (("trusting", "failed"), ("good", "passed")):
+    with db._connect() as c:
+        c.execute("DELETE FROM lesson_scores")
+    db.set_lesson(j["id"], "proposed", None)
+    mode["judge"] = name
+    j = run("judge")
+    check(f"a change that makes the title check {name} has {want}", j["status"] == want, j["result"])
+with db._connect() as c:
+    c.execute("DELETE FROM lesson_scores")
+db.set_lesson(j["id"], "proposed", None)
+mode["judge"] = "down"
+L.act("test", j["id"])
+while L._run["lesson_id"]:
+    time.sleep(0.01)
+check("an outage in the title check stops the test instead of being saved as an answer",
+      L._run["error"] == "connection refused" and db.get_lesson(j["id"])["status"] == "proposed", L._run)
 print(f"all {CHECKS} passed")

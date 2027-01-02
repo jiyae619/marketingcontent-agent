@@ -14,7 +14,11 @@ or unasked.
     tone, ai_slop              -> the writer: "avoid this" / "better" pairs
     hallucination, wrong_detail,
     irrelevant                 -> the judge: sentences it should have caught
-    judge objected, human approved -> the judge: sentences it should have let through
+    judge objected, human approved
+    it or put it back          -> the judge: sentences it should have let through
+
+Sentences about the speaker also go to the judge's two steps for titles and background
+(judge.unstated_claims): made-up lines to look for again, and when the brief supports one.
 
 Other flags (length, omission...) are about the whole post, so there is no sentence to
 learn from. They are stored and still counted as reviews.
@@ -88,18 +92,62 @@ def _names_event(text, generation_id):
                for w in re.findall(r"[^\W\d_]+", text.lower()) for k in known)
 
 
+_PERSON_WORD = re.compile(r"\b(?:she|he|her|his|speaker|host|mentor|coach|instructor)\b|연사|강사|코치|멘토|대표|교수", re.I)
+
+
+def _about_person(quote, written, facts):
+    """True if the sentence holding the quote is about the speaker, by name or by role."""
+    name = str(facts.get("person") or "").strip()
+    return any((name and judge.quote_in(name, s)) or _PERSON_WORD.search(s)
+               for s in sentences(written) if judge.quote_in(quote, s))
+
+
+def _person_example(ex, written):
+    """Mark an example about the speaker, with what the brief said when the judge was wrong
+    to object. Without that, letting the claim through would teach it to trust anything."""
+    try:
+        facts, _ = agreement._facts(feedback_db.get_generation(ex["generation_id"]))
+    except (ValueError, TypeError):
+        return ex
+    if ex["kind"] == "irrelevant" or not _about_person(ex["quote"], written, facts):
+        return ex
+    if ex["kind"] == "fine":
+        said = " ".join(str(facts.get("notes") or "").split())
+        # A long note cannot be tied to one claim, and would crowd out the instructions.
+        return {**ex, "brief": said} if said and len(said) <= 160 else ex
+    return {**ex, "person": True}
+
+
+def _put_back(ev):
+    """[(quote, round, written)]: what the judge had removed and the reviewer wrote back.
+    The writer takes out a wrongly flagged title before the post is shown, so the last
+    round alone would never show that the judge was overruled."""
+    if ev["verdict"] != "edit":
+        return []
+    out = []
+    for r in feedback_db.agreement_rounds(ev["generation_id"]):
+        written = schema_gen.shown_prose(ev["platform"], r["prose"])
+        out += [(o["quote"], r["round"], written) for o in r["objections"]
+                if o["category"] == "hallucination" and judge.quote_in(o["quote"], written)
+                and judge.quote_in(o["quote"], ev["final_content"] or "")
+                and not judge.quote_in(o["quote"], ev["original_content"])]
+    return out
+
+
 def collect(role):
     """Newest-first examples for one role, from event-form reviews only."""
     found, seen = [], set()
 
-    def add(ev, quote, **extra):
+    def add(ev, quote, written=None, **extra):
+        written = written or ev["written"]
         quote = " ".join(quote.split())
         # Only the model's own words. A corrected date sits in the block code writes,
         # and teaching it would teach one event's facts as a rule.
-        if not quote or quote in seen or not judge.quote_in(quote, ev["written"]):
+        if not quote or quote in seen or not judge.quote_in(quote, written):
             return
         seen.add(quote)
-        found.append({"generation_id": ev["generation_id"], "quote": quote[:160], **extra})
+        ex = {"generation_id": ev["generation_id"], "quote": quote[:160], **extra}
+        found.append(_person_example(ex, written) if role == "judge" else ex)
 
     for ev in feedback_db.reviews_to_learn_from():
         ev["written"] = schema_gen.shown_prose(ev["platform"], ev["prose"])
@@ -122,6 +170,9 @@ def collect(role):
             for o in ev["objections"]:
                 if o["category"] in ("hallucination", "irrelevant"):
                     add(ev, o["quote"], kind="fine")
+        if role == "judge":
+            for quote, rnd, written in _put_back(ev):
+                add(ev, quote, written, kind="fine", round=rnd)
     return found
 
 
@@ -130,12 +181,21 @@ def _is_ko(ex):
 
 
 def render(role, examples):
-    """{language: text added to the instructions}. The judge reads both languages."""
+    """{language: text added to the instructions}. The judge reads both languages; its keys
+    are the parts of its check: "all", and "watch" and "stated" for claims about a person."""
     if role == "judge":
         line = {"hallucination": "hallucination, unless the brief says it",
                 "irrelevant": "irrelevant", "fine": "not a problem when the brief supports it"}
-        return {"all": "\nThe reviewer's past decisions:\n" + "\n".join(
+        out = {"all": "\nThe reviewer's past decisions:\n" + "\n".join(
             f'- {line[e["kind"]]}: "{e["quote"]}"' for e in examples)}
+        made_up = [e for e in examples if e.get("person")]
+        if made_up:
+            out["watch"] = [e["quote"] for e in made_up]
+        decided = [f'- The brief did not say "{e["quote"]}" stated: false' for e in made_up] + [
+            f'- Brief: "{e["brief"]}" Claim: "{e["quote"]}" stated: true' for e in examples if e.get("brief")]
+        if decided:
+            out["stated"] = "\nThe reviewer's past decisions:\n" + "\n".join(decided)
+        return out
     out = {}
     for lang, ko in (("ko", True), ("en", False)):
         mine = [e for e in examples if _is_ko(e) == ko]
@@ -211,21 +271,36 @@ def _run_writer(case, text):
             "removed": sum(f[0].startswith("invented") for f in flags)}
 
 
+def _speaker_cases():
+    """Made-up titles, and the same titles stated in the brief. The sets that were not used
+    to choose the judge's wording, so a change cannot win on lines it was written for."""
+    with open(judge_bench.SPEAKERS, encoding="utf-8") as f:
+        return {f"speaker-{c['id']}": c for c in json.load(f)["cases"] if c["split"] in ("held", "final2")}
+
+
 def _judge_cases(lesson):
     with open(judge_bench.GOLDEN, encoding="utf-8") as f:
         cases = [(s["sample_id"], (s["platform"], s["content"], s["brief"])) for s in json.load(f)["samples"]]
     # The reviewer's own posts: does the change fix what it was made for?
     for i, e in enumerate(lesson["examples"]):
         gen = feedback_db.get_generation(e["generation_id"])
-        row = feedback_db.latest_agreement_round(e["generation_id"])
+        # The round that still had the sentence, when the writer later took it out.
+        row = next((r for r in feedback_db.agreement_rounds(e["generation_id"]) if r["round"] == e.get("round")),
+                   None) or feedback_db.latest_agreement_round(e["generation_id"])
         written = schema_gen.shown_prose(gen["platform"], row["prose"])
         key = hashlib.sha256((written + e["quote"]).encode()).hexdigest()[:8]
         cases.append((f"yours-{i}-{key}", (gen["platform"], written, agreement._brief(agreement._facts(gen)[0]))))
+    if lesson["text"].keys() & {"watch", "stated"}:
+        # Platform None: only the step about people, which is all these cases are for.
+        cases += [(k, (None, c["draft"], c["brief"])) for k, c in _speaker_cases().items()]
     return cases
 
 
 def _run_judge(case, text):
     platform, content, brief = case
+    if platform is None:
+        return judge.check_people(content, brief, model="local", lesson=text,
+                                  generator_model=os.getenv("LOCAL_LLM_MODEL"))
     v = judge.check(content, platform, model="local", source_brief=brief,
                     generator_model=os.getenv("LOCAL_LLM_MODEL"), lesson=text)
     if not v["ok"] and not schema_gen.bad_answer(v["error"]):
@@ -272,10 +347,18 @@ def _summary(role, lesson, old, new):
         return {"found": m["found"][0] + sum(rows[s]["agreed"] is False for s in REALLY_BAD),
                 "passed": m["passed"][0] - sum(rows[s]["agreed"] is True for s in REALLY_BAD), "yours": yours}
     a, b = side(old), side(new)
-    return {"before": a, "after": b, "planted": sum(s["expect_fail"] for s in golden) + len(REALLY_BAD),
+    speakers = {k: c for k, c in _speaker_cases().items() if k in new}
+    if speakers:
+        for m, rows in ((a, old), (b, new)):
+            m["titles_found"] = sum(bool(rows[k]["quotes"]) for k, c in speakers.items() if c["claim"])
+            m["titles_passed"] = sum(not rows[k]["quotes"] and not rows[k]["error"]
+                                     for k, c in speakers.items() if not c["claim"])
+    keys = ["found", "passed", "yours"] + (["titles_found", "titles_passed"] if speakers else [])
+    return {"before": a, "after": b, "titles_made_up": sum(bool(c["claim"]) for c in speakers.values()),
+            "titles_true": sum(not c["claim"] for c in speakers.values()), "planted": sum(s["expect_fail"] for s in golden) + len(REALLY_BAD),
             "clean": sum(not s["expect_fail"] for s in golden) - len(REALLY_BAD), "examples": len(lesson["examples"]),
             # Each on its own: added up, letting more posts through hides missed mistakes.
-            "passed": all(b[k] >= a[k] for k in ("found", "passed", "yours"))}
+            "passed": all(b[k] >= a[k] for k in keys)}
 
 
 _run = {"lesson_id": None, "done": 0, "total": 0, "error": None, "stop": False}

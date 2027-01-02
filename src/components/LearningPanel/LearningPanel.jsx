@@ -11,7 +11,7 @@ const KIND = {
 };
 
 function Example({ role, item }) {
-  if (role === 'judge') return <li><span className="lp-kind">{KIND[item.kind]}:</span> “{item.quote}”</li>;
+  if (role === 'judge') return <li><span className="lp-kind">{KIND[item.kind]}:</span> “{item.quote}”{item.brief && <> (you wrote: “{item.brief}”)</>}</li>;
   return (
     <li>
       <span className="lp-kind">Avoid:</span> “{item.quote}”
@@ -25,7 +25,11 @@ function Result({ role, result }) {
   const rows = role === 'judge'
     ? [['Mistakes caught', a.found, b.found, result.planted],
       ['Clean posts passed', a.passed, b.passed, result.clean],
-      ['Your own examples right', a.yours, b.yours, result.examples]]
+      ['Your own examples right', a.yours, b.yours, result.examples],
+      ...(result.titles_made_up
+        ? [['Made-up titles caught', a.titles_found, b.titles_found, result.titles_made_up],
+          ['True titles passed', a.titles_passed, b.titles_passed, result.titles_true]]
+        : [])]
     : [['Quality score', a.score, b.score],
       ['Made-up claims removed (lower is better)', a.removed, b.removed],
       ...(a.unfixed == null ? [] : [['Rewrites that failed (lower is better)', a.unfixed, b.unfixed]]),

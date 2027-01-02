@@ -546,6 +546,15 @@ def latest_agreement_round(generation_id: int) -> Optional[Dict]:
     return d
 
 
+def agreement_rounds(generation_id: int) -> List[Dict]:
+    """Every round of a post, first to last, with what the judge objected to in each."""
+    with _connect() as conn:
+        rows = conn.execute("SELECT round, prose, objections FROM agreement_rounds "
+                            "WHERE generation_id = ? ORDER BY round", (generation_id,)).fetchall()
+    return [{"round": r["round"], "prose": json.loads(r["prose"]),
+             "objections": json.loads(r["objections"]) if r["objections"] else []} for r in rows]
+
+
 def reviews_to_learn_from() -> List[Dict]:
     """The latest verdict on each event-form post, newest first, with what the model
     wrote and what the judge last said about it."""

@@ -476,15 +476,20 @@ def _where(phrase, person, content):
     return about[0] if about and (len(hits) > 1 or len(phrase.split()) == 1) else phrase
 
 
-def unstated_claims(content, brief, ask):
+def unstated_claims(content, brief, ask, lesson=None):
     """What the draft says about a person and the brief does not: (quotes, dropped, error).
 
-    ask(system, prompt, schema) -> parsed answer or None."""
+    ask(system, prompt, schema) -> parsed answer or None.
+    lesson: learned from reviews. "stated" is text for the second step; "watch" is made-up
+    lines the reviewer marked, looked for by code. Put into the first step's prompt instead,
+    they made qwen3.5:4b miss "founder of ..." and flag "Coach Park"."""
+    lesson = lesson or {}
     listed = (ask(_LIST_SYSTEM, f"DRAFT:\n{content}", _LIST_SCHEMA) or {}).get("people")
     if not isinstance(listed, list):
         return [], [], "what the draft says about people was not checked"
     quotes, dropped, seen, error = [], [], set(), None
-    for item in listed + titles_in_front(content):
+    watched = [{"person": "The speaker", "phrase": w} for w in lesson.get("watch", []) if quote_in(w, content)]
+    for item in listed + titles_in_front(content) + watched:
         person, phrase = (str((item if isinstance(item, dict) else {}).get(k) or "").strip()
                           for k in ("person", "phrase"))
         phrase = re.sub(r"(?<=[가-힣])님$", "", phrase)   # polite ending: 인사팀장님 is 인사팀장
@@ -505,13 +510,39 @@ def unstated_claims(content, brief, ask):
         if name and any(quote_in(t, brief) for t in (
                 [name] if phrase in name else [f"{phrase} {name}", f"{name} {phrase}"])):
             continue
-        stated = (ask(_STATED_SYSTEM, f'BRIEF:\n{brief}\n\nCLAIM: {person} is described as "{phrase}"', _STATED_SCHEMA)
+        stated = (ask(_STATED_SYSTEM + lesson.get("stated", ""), f'BRIEF:\n{brief}\n\nCLAIM: {person} is described as "{phrase}"', _STATED_SCHEMA)
                   or {}).get("stated")
         if stated is False:
             quotes.append(_where(phrase, person, content))
         elif stated is not True:
             error = f"no answer on whether the brief says: {phrase}"
     return quotes, dropped, error
+
+
+def _asker(fn, model_id, out):
+    """ask() for unstated_claims. Adds its time and tokens to out, and the error of a call
+    that never got an answer as out["outage"]."""
+    def ask(system, prompt, schema):
+        extra = {"json_mode": True, "max_tokens": 300} if fn is providers.call_local else {}
+        r = fn(prompt, model=model_id, system=system, temperature=0, json_schema=schema, **extra)
+        for k in ("latency_ms", "output_tokens"):
+            out[k] = (out[k] or 0) + (r.get(k) or 0)
+        if not r.get("ok"):
+            out["outage"] = r.get("error") or "the judge did not answer"
+            return None
+        got = _extract_json(r.get("text"))
+        return got if isinstance(got, dict) else None
+    return ask
+
+
+def check_people(content, brief, *, model=None, generator_model=None, lesson=None):
+    """Only the step about people, for testing a change to it. Raises if the judge is down."""
+    _k, _l, model_id, fn = resolve_judge(model, generator_model)
+    out = {"latency_ms": 0, "output_tokens": 0}
+    quotes, _dropped, error = unstated_claims(content, brief, _asker(fn, model_id, out), lesson)
+    if out.get("outage"):
+        raise RuntimeError(out["outage"])
+    return {"quotes": quotes, "error": error, "output_tokens": out["output_tokens"]}
 
 
 def check(content, platform, *, model=None, generator_model=None, source_brief=None, lesson=None):
@@ -570,15 +601,8 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
         else:
             out["objections"].append({"category": cat, "quote": quote})
 
-    def ask(system, prompt, schema):
-        extra = {"json_mode": True, "max_tokens": 300} if fn is providers.call_local else {}
-        r = fn(prompt, model=model_id, system=system, temperature=0, json_schema=schema, **extra)
-        for k in ("latency_ms", "output_tokens"):
-            out[k] = (out[k] or 0) + (r.get(k) or 0)
-        got = _extract_json(r.get("text")) if r.get("ok") else None
-        return got if isinstance(got, dict) else None
-
-    quotes, dropped, error = unstated_claims(content, source_brief, ask)
+    quotes, dropped, error = unstated_claims(content, source_brief, _asker(fn, model_id, out), lesson)
+    outage = out.pop("outage", None)
     out["dropped"] += dropped
     for q in quotes:
         if not any(o["category"] == "hallucination" and (quote_in(q, o["quote"]) or quote_in(o["quote"], q))
@@ -587,4 +611,6 @@ def check(content, platform, *, model=None, generator_model=None, source_brief=N
     out["agreed"] = all(o["category"] in ADVISORY for o in out["objections"])
     if error and out["agreed"]:
         out.update(agreed=None, error=error)   # half a check is not an agreement
+    if outage:
+        out.update(ok=False, error=outage)     # what was found stands, but it is not the whole answer
     return out

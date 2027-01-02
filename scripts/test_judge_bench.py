@@ -136,6 +136,11 @@ for text, want in (("Join career coach Dana Lee.", ["career coach"]), ("Dr. Dana
                    ("Our speaker Dana Lee", []), ("Coach Park hosts", []), ("October Dana Lee", []),
                    ("채용 담당자가 읽는 이력서를 김민지님과", []), ("Register at Town Hall", [])):
     check(f"title in front of a name: {text}", [t["phrase"] for t in judge.titles_in_front(text)] == want)
+LINE = "She once coached the national team."
+stated[LINE] = False
+quotes = [judge.unstated_claims(d, "b", lambda s, p, sch: {"people": []} if s == judge._LIST_SYSTEM else {"stated": False},
+                                {"watch": [LINE]})[0] for d in (f"Hi. {LINE}", "Hi. She reads your resume.")]
+check("a made-up line the reviewer marked is checked when it comes back, and only then", quotes == [[LINE], []])
 people = None
 v = ask(BIO)
 check("an unreadable list is no verdict", v["agreed"] is None and v["error"])
