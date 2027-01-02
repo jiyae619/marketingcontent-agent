@@ -146,6 +146,24 @@ def check_loop_e2e():
                     _clip(out), "python3 scripts/test_e2e_loop.py")
 
 
+def check_other_suites():
+    """Every other scripts/test_*.py. Found by name, so a new suite is run without anyone
+    remembering to list it: eight of ten once passed only on the author's machine."""
+    own = {"test_feedback_db.py", "test_e2e_loop.py"}   # have their own checks above
+    names = sorted(n for n in os.listdir(os.path.join(REPO, "scripts"))
+                   if n.startswith("test_") and n.endswith(".py") and n not in own)
+    bad = []
+    for n in names:
+        rc, out = _run([sys.executable, f"scripts/{n}"], timeout=300)
+        if rc:
+            bad.append((n, out))
+    return _finding("tests.suites", bool(names) and not bad, "high",
+                    "test suites fail: " + ", ".join(n for n, _ in bad) if bad
+                    else f"{len(names)} test suites pass",
+                    "\n\n".join(f"{n}:\n{_clip(out)}" for n, out in bad) or ", ".join(names),
+                    f"python3 scripts/{bad[0][0]}" if bad else "python3 scripts/test_<name>.py")
+
+
 # --------------------------------------------------------------------------
 # Judge-pipeline invariants
 #
@@ -464,6 +482,7 @@ ALL = [
     check_clean_clone_build,
     check_data_layer,
     check_loop_e2e,
+    check_other_suites,
     check_abstention_contract,
     check_stuck_judge_rows,
     check_eval_quality,
@@ -484,6 +503,7 @@ def run_all(quick=False, only=None):
             "check_clean_clone_build": "build.clean_clone",
             "check_data_layer": "data.feedback_db",
             "check_loop_e2e": "loop.e2e",
+            "check_other_suites": "tests.suites",
             "check_abstention_contract": "judge.abstention_contract",
             "check_stuck_judge_rows": "judge.stuck_rows",
             "check_eval_quality": "eval.gate_metrics",

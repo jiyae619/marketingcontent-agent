@@ -261,5 +261,5 @@ if fails:
     print(f"\033[31mPREFLIGHT FAILED\033[0m — {len(fails)} problem(s): {', '.join(fails)}")
     print("Fix these before generating or judging. See CLAUDE.md.\n")
     sys.exit(1)
-print(f"\033[32mPREFLIGHT OK\033[0m" + (f" — {len(warns)} warning(s)" if warns else "") + "\n")
+print("\033[32mPREFLIGHT OK\033[0m" + (f" — {len(warns)} warning(s)" if warns else "") + "\n")
 sys.exit(0)

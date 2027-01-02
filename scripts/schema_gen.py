@@ -31,7 +31,6 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "testing/core"))
 from dotenv import load_dotenv  # noqa: E402
 load_dotenv(os.path.join(HERE, ".env"))
-import providers  # noqa: E402
 import brief_fields  # noqa: E402
 import judge  # noqa: E402
 from feedback_db import active_lesson, voice_profile_history  # noqa: E402

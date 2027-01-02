@@ -197,7 +197,7 @@ def main():
               f"{d:+5.1f}  {'WORSE' if d < 0 else ('same' if d == 0 else 'better')}")
 
     if not rows:
-        print(f"\n  INCONCLUSIVE — every generation failed. The profile is unchanged.")
+        print("\n  INCONCLUSIVE — every generation failed. The profile is unchanged.")
         for f in failures:
             print(f"    {f}")
         return 2

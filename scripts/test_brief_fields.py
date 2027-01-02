@@ -5,7 +5,7 @@ Each test names the defect it prevents. The form exists because parse_brief()
 got three of six fields wrong on the standing sample brief, so a test that only
 checked "validate returns a dict" would not be able to fail when that regressed.
 """
-import datetime as dt, os, sys
+import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import brief_fields as bf  # noqa: E402
