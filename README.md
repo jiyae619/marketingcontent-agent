@@ -60,7 +60,8 @@ Open http://localhost:5173.
 
 - **Frontend** — React 19 + Vite (`src/`). Talks to the backend only via same-origin
   `fetch('/api/...')`; there's no configurable API base URL.
-- **Backend** — `server.py`, a single-file Python stdlib `http.server`. Binds to
+- **Backend** — `server.py` (Python stdlib `http.server`) holds the list of addresses;
+  the code behind each one is in `routes/`. Binds to
   `localhost` only — there is no hosted deployment of it, by design.
 - **Generation & judging** — `generators.py` / `judge.py`, two parallel model
   registries behind one call interface in `providers.py`. Under `LOCAL_ONLY=true`,
@@ -76,7 +77,7 @@ Open http://localhost:5173.
 - **Learning from reviews** — `learning.py`. Every 10 reviews can suggest examples for the
   writer or the judge. A suggestion goes live only after it passes a test and you choose
   to use it, and it can be undone.
-- **Data** — `feedback_db.py`, SQLite via the stdlib (no ORM). Every generation, judge
+- **Data** — `feedback_db/`, SQLite via the stdlib (no ORM). Every generation, judge
   verdict, and human decision is recorded there.
 
 ## Testing

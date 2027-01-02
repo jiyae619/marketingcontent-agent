@@ -34,5 +34,6 @@ for path in ("/api/copies", "/api/publish", "/api/learning/use", "/api/agreement
         assert post(path, ok) == 400, (path, ok)     # let in, then refused for its empty body
     print(f"  ok  {path}")
 assert post("/api/copies", "http://localhost.evil.example") == 403
+assert post("/api/unknown") == 404
 srv.shutdown()
 print("all passed")

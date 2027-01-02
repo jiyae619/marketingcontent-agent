@@ -42,7 +42,8 @@ os.environ["LOCAL_ONLY"] = "true"
 
 import feedback_db as db      # noqa: E402
 import providers              # noqa: E402
-import server                 # noqa: E402
+import server                 # noqa: E402,F401  (sets up the import paths)
+from routes import voice      # noqa: E402
 
 assert os.path.abspath(db.DB_PATH) != os.path.abspath(DEFAULT_DB), \
     "refusing to run against the real feedback.db"
@@ -151,9 +152,9 @@ def test_synthesis_prompt():
         seen["prompt"], seen["model"] = prompt, model
         return {"ok": True, "cost_usd": 0.0, "latency_ms": 1, "text": GOOD_PROFILE}
     providers.call_local = stub
-    server.CORSRequestHandler._maybe_synthesize_voice(None, "linkedin")
+    voice.synthesize("linkedin")
 
-    check("synthesis ran on the local model", seen.get("model") == server.VOICE_MODEL)
+    check("synthesis ran on the local model", seen.get("model") == voice.VOICE_MODEL)
     voice_chips = {c["human"]["chip"] for c in CASES["cases"]
                    if c["platform"] == "linkedin" and c["expect"]["in_voice_corpus"]}
     for chip in voice_chips:
@@ -187,7 +188,7 @@ def test_profile_gate():
         apply_case(ap)
         providers.call_local = lambda p, model=None, system=None, _t=text, **kw: {
             "ok": True, "cost_usd": 0.0, "latency_ms": 1, "text": _t}
-        server.CORSRequestHandler._maybe_synthesize_voice(None, ap["platform"])
+        voice.synthesize(ap["platform"])
         check(f"rejected: {label}", db.get_voice_profile(ap["platform"]) is None)
 
     fresh()
@@ -195,13 +196,13 @@ def test_profile_gate():
     apply_case(ap)
     providers.call_local = lambda p, model=None, system=None, **kw: {
         "ok": False, "error": "Local LLM unreachable", "cost_usd": 0.0, "latency_ms": 0}
-    server.CORSRequestHandler._maybe_synthesize_voice(None, ap["platform"])
+    voice.synthesize(ap["platform"])
     check("provider failure installs nothing", db.get_voice_profile(ap["platform"]) is None)
 
     fresh(); apply_case(ap)
     providers.call_local = lambda p, model=None, system=None, **kw: {
         "ok": True, "cost_usd": 0.0, "latency_ms": 1, "text": GOOD_PROFILE}
-    server.CORSRequestHandler._maybe_synthesize_voice(None, ap["platform"])
+    voice.synthesize(ap["platform"])
     check("a valid profile IS installed", db.get_voice_profile(ap["platform"]) is not None)
 
 

@@ -186,7 +186,7 @@ def build_prompt(platform, seed_posts):
 def synthesize(platform, seed_posts):
     """Compress this channel's voice_seed posts into a voice profile.
 
-    Mirrors server.py's _maybe_synthesize_voice prompt, adapted for published brand
+    Mirrors the prompt of synthesize() in routes/voice.py, adapted for published brand
     posts rather than approved agent copies, plus an explicit language/formality
     dimension — that is what the kr_en_register judge criterion grades against.
     Uses providers.call_gemini (the newer abstraction) so cost is tracked.

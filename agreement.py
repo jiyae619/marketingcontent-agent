@@ -17,7 +17,7 @@ Agreement never means "approved": every outcome ends at the human reviewer, and 
 post the two models could not settle is shown with the reasons, never hidden.
 
 State lives in feedback_db.agreement_rounds, one step per call, so the caller decides
-the order (see /api/agreement/* in server.py) and an interrupted loop can resume.
+the order (see /api/agreement/* in routes/judging.py) and an interrupted loop can resume.
 """
 import json
 import os

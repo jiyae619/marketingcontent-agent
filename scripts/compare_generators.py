@@ -44,7 +44,7 @@ VOICE_EXAMPLES_LIMIT = 3
 
 
 def load_channel_prompt(platform):
-    """Same extraction server.py uses: the `## AI Prompt` slice of docs/<platform>.md."""
+    """Same extraction routes/prompts.py uses: the `## AI Prompt` slice of docs/<platform>.md."""
     path = os.path.join(HERE, f"docs/{platform}.md")
     content = open(path, encoding="utf-8").read()
     start = content.find("## AI Prompt")
@@ -56,7 +56,7 @@ def load_channel_prompt(platform):
 
 
 def with_voice(platform, base):
-    """Mirror server.py's _with_voice_examples so the comparison is apples-to-apples."""
+    """Mirror with_examples() in routes/voice.py so the comparison is apples-to-apples."""
     style = feedback_db.get_voice_profile(platform)
     if style:
         return base + ("\n\n## Your Voice Style\n"
@@ -82,7 +82,7 @@ def run_one(spec, platform, brief, temperature=0.0):
         res = fn(full, model=model_id, temperature=temperature)
     except Exception as e:
         res = {"ok": False, "error": str(e), "cost_usd": 0.0}
-    # Mirror server.py exactly — markdown, then the grounding guard — so the
+    # Mirror routes/generate.py exactly — markdown, then the grounding guard — so the
     # comparison scores what would actually ship, not the raw model output. Computed
     # once: strip_ungrounded returns the text and its flags together.
     text, ground_flags = strip_ungrounded(strip_markdown(res.get("text") or ""), brief)

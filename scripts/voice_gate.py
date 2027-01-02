@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Stage 4 — the regression gate on a learned voice profile.
 
-The loop can now write a profile (see server._maybe_synthesize_voice). Nothing
+The loop can now write a profile (see routes/voice.py synthesize). Nothing
 checked whether the profile it wrote was an improvement. That gap is worse than it
 sounds: a profile is injected into EVERY later generation for its platform, and
 installing one bumps voice_version, which invalidates the cached rows you would
 otherwise have compared against. So a bad profile degrades everything downstream
 AND destroys the evidence in the same motion.
 
-_clean_voice_profile() in server.py guards the SHAPE of a profile — non-empty, not
+_clean_voice_profile() in routes/voice.py guards the SHAPE of a profile — non-empty, not
 a regurgitated sample, within a word band. This guards its EFFECT: regenerate the
 same briefs under the previous profile and the new one, score both with the free
 heuristic, and compare.
@@ -68,7 +68,7 @@ def channel_prompt(platform):
 
 
 def with_profile(base, style):
-    """Mirror server._with_voice_examples' synthesized branch, for an ARBITRARY profile.
+    """Mirror with_examples() in routes/voice.py, synthesized branch, for an ARBITRARY profile.
 
     The gate has to inject a profile the database does not consider active, so it
     cannot call the server helper (which reads the active one). Kept byte-identical

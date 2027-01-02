@@ -105,7 +105,7 @@ def main():
               "  The heuristic never receives the brief, so grounding defects are\n"
               "  invisible to it by construction — that is not fixable with a number.\n"
               "  When the judge is free, do not gate; see JUDGE_TRIGGER_THRESHOLD\n"
-              "  handling in server.py._maybe_judge.")
+              "  handling in routes/judging.py.")
     print()
     return 0
 

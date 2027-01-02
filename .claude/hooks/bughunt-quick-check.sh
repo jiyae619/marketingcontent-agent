@@ -11,8 +11,8 @@ REPO_DIR="/Users/jiyaechoi/dev/marketingcontent"
 file_path=$(jq -r '.tool_input.file_path // empty')
 [ -z "$file_path" ] && exit 0
 
-case "$(basename "$file_path" 2>/dev/null)" in
-  judge.py|server.py|generators.py|providers.py) ;;
+case "$file_path" in
+  */judge.py|*/server.py|*/generators.py|*/providers.py|*/routes/*.py|*/feedback_db/*.py) ;;
   *) exit 0 ;;
 esac
 
