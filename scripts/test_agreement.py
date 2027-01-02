@@ -149,6 +149,58 @@ ts = [threading.Thread(target=lambda: got.append(agreement.rewrite(g))) for _ in
 [t.start() for t in ts]; [t.join() for t in ts]
 check("two rewrites at once do the work once", [x["round"] for x in got] == [1, 1] and len(calls) == 2, got)
 
+print("agreement: rewrites and what was learned")
+systems = []
+real_fake = fake_local
+i = db.add_lesson("writer", [{"quote": "x"}], {"en": "\nAvoid: LESSON"})
+db.activate_lesson(i)
+db.save_voice_profile("linkedin", "Short, plain sentences. Writes in Korean. Uses 3 emojis. Warm and direct.", based_on=0)
+check("the form's voice leaves out language, emoji and numbers",
+      schema_gen.voice_style("linkedin") == "Short, plain sentences. Warm and direct.", schema_gen.voice_style("linkedin"))
+db.save_voice_profile("x", "Plain words. " * 60, based_on=0)
+check("and stays short", 200 < len(schema_gen.voice_style("x")) <= schema_gen.VOICE_MAX)
+check("no profile adds nothing", schema_gen.voice_style("circle") == "")
+orig = schema_gen.call
+schema_gen.call = lambda m, system, *a, **k: (systems.append(system), orig(m, system, *a, **k))[1]
+script[:] = [PROSE]
+schema_gen.generate("linkedin", None, "writer:1b", fields=FIELDS)
+g = new_post()
+script[:] = [verdict(hallucination=BAD), {"text": "You will practise."}]
+agreement.check(g)
+agreement.rewrite(g)
+check("a first draft and a rewrite both get the examples and the voice", len(systems) == 2 and all(
+    "LESSON" in s and "Warm and direct." in s for s in systems), systems)
+schema_gen.call = orig
+db.undo_lesson(i)
+
+print("agreement: free text")
+
+
+def free_post(text, brief="Dana Lee talks about resumes on March 10 at 3 PM, Town Hall."):
+    gid = db.log_generation(platform="linkedin", original_input=brief, generated_content=text, model="writer:1b")
+    agreement.start_free(gid, text)
+    agreement.start_free(gid, text)
+    script.clear(); calls.clear()
+    return gid
+
+
+FREE = "Dana Lee won five awards.\n\nWhen: March 10, 3 PM\nWhere: Town Hall"
+g = free_post(FREE)
+script[:] = [verdict(hallucination="won five awards")]
+s = agreement.check(g)
+check("the judge reads the whole post and the typed brief", FREE in calls[0][1] and "talks about resumes" in calls[0][1])
+check("a problem is shown and the post is left alone", s["status"] == "not_agreed" and s["check_only"]
+      and s["objections"] and s["content"] == FREE == db.get_generation(g)["generated_content"], s)
+check("free text is never rewritten", agreement.rewrite(g)["status"] == "not_agreed" and len(calls) == 1)
+check("its sentences are not offered for teaching", s["written"] == [])
+n = db.reviews_since_lesson("judge")
+db.log_feedback(generation_id=g, platform="linkedin", verdict="approve", original_content=FREE, final_content=FREE)
+check("its review stays out of the event-form learning", db.reviews_since_lesson("judge") == n
+      and g not in [r["generation_id"] for r in db.reviews_to_learn_from()])
+g = free_post("Dana Lee talks about resumes.")
+script[:] = [verdict()]
+check("a clean free post agrees", agreement.check(g)["status"] == "agreed")
+
 print("agreement: giving up")
 g = new_post()
 filler = "practise real interview questions"
@@ -182,8 +234,8 @@ check("posts from before the loop say so", agreement.check(g)["status"] == "unch
 
 print("agreement: judge vs human")
 base = db.judge_vs_human()
-check("the approve above is counted against the judge's objection",
-      base == {"reviews": 1, "same": 0, "judge_missed": 0, "judge_too_strict": 1}, base)
+check("the approves above are counted against the judge's objections",
+      base == {"reviews": 2, "same": 0, "judge_missed": 0, "judge_too_strict": 2}, base)
 for flag, key in (("hallucination", "judge_missed"), ("ai_slop", "same")):
     g = new_post()
     script[:] = [verdict()]

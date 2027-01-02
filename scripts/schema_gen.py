@@ -34,7 +34,7 @@ load_dotenv(os.path.join(HERE, ".env"))
 import providers  # noqa: E402
 import brief_fields  # noqa: E402
 import judge  # noqa: E402
-from feedback_db import active_lesson  # noqa: E402
+from feedback_db import active_lesson, voice_profile_history  # noqa: E402
 from evaluators import (evaluate as run_eval, strip_markdown,  # noqa: E402
                         strip_ungrounded, is_korean)
 from prototype_schema_gen import (BRIEF, FACTS_SCHEMA, EXTRACT_SYS,  # noqa: E402
@@ -650,13 +650,50 @@ def facts_from_fields(payload, ko):
     return facts, grounded, {}
 
 
-def generate(platform, brief, model_id, fields=None, lesson=None):
-    """lesson: {language: text} learned from reviews; None uses the live one."""
+# The voice profile runs to 120 words, and a small writer stops following its facts when
+# the instructions get long, so the form gets only the start of it.
+VOICE_MAX = 300
+_NOT_STYLE = re.compile(r"\d|\b(?:korean|english|bilingual|languages?|emojis?|hashtags?|links?|urls?)\b|"
+                        r"한국어|영어|이모지|해시태그|링크", re.I)
+
+
+def voice_style(platform):
+    """The platform's voice profile, short enough for the event form; "" when none.
+
+    Sentences about language, emoji, hashtags, links or numbers are left out: the form
+    and the code already decide those, and a profile learned from Korean posts must not
+    turn an English one Korean."""
+    try:
+        latest = voice_profile_history(platform, limit=1)
+    except Exception as e:
+        print(f"[voice] profile not read: {e}")
+        return ""
+    out = ""
+    for s in _SENT_SPLIT.split(strip_markdown(latest[0]["style_text"]) if latest else ""):
+        s = s.strip()
+        if s and not _NOT_STYLE.search(s) and len(out) + len(s) < VOICE_MAX:
+            out = f"{out} {s}".strip()
+    return out
+
+
+def _learned(platform, ko, lesson=None, voice=None):
+    """What the reviews taught, as text to add to the writer's instructions. First drafts
+    and rewrites both get it, or a rewrite brings back what the reviewer rejected.
+    None means the live version; {} and "" mean none."""
+    lesson = active_lesson("writer") if lesson is None else lesson
+    voice = voice_style(platform) if voice is None else voice
+    return (f"\nWriting style to follow (style only, never facts): {voice}" if voice else "") \
+        + lesson.get("ko" if ko else "en", "")
+
+
+def generate(platform, brief, model_id, fields=None, lesson=None, voice=None):
+    """lesson: {language: text} and voice: text, both learned from reviews; None uses the
+    live ones."""
     if fields is not None:
         facts, brief, errors = facts_from_fields(fields, ko=bool(fields.get("ko")))
         if errors:
             return None, None, None, f"field errors: {errors}", None
-        return _finish(platform, facts, brief, model_id, lesson)
+        return _finish(platform, facts, brief, model_id, lesson, voice)
     facts = canonicalize(parse_brief(brief))
     missing = [k for k, v in facts.items()
                if k not in ("topics", "event_type") and not v]
@@ -668,12 +705,10 @@ def generate(platform, brief, model_id, fields=None, lesson=None):
                 if mf.get(k):
                     facts[k] = mf[k]
     facts, _ = ground_facts(facts, brief)
-    return _finish(platform, facts, brief, model_id, lesson)
+    return _finish(platform, facts, brief, model_id, lesson, voice)
 
 
-def _finish(platform, facts, brief, model_id, lesson=None):
-    if lesson is None:
-        lesson = active_lesson("writer")
+def _finish(platform, facts, brief, model_id, lesson=None, voice=None):
     spec = CHANNELS[platform]
     # The prose is shown ONLY what it needs to write around: who, what kind of
     # thing, and the topics. Date, time, location, price and link are withheld
@@ -687,7 +722,7 @@ def _finish(platform, facts, brief, model_id, lesson=None):
     if facts.get("notes"):
         payload["notes"] = facts["notes"]
     prose, err = call(model_id, prose_system(platform, spec)
-                      + lesson.get("ko" if is_korean(brief) else "en", ""),
+                      + _learned(platform, is_korean(brief), lesson, voice),
                       "Facts:\n" + json.dumps(payload, ensure_ascii=False),
                       prose_schema(spec))
     if err:
@@ -792,7 +827,13 @@ def bad_answer(err):
     return str(err).startswith(("unparseable", "Empty response"))
 
 
-def rewrite_prose(platform, facts, prose, objections, model_id):
+_FIX_SYSTEM = ("You fix the {part} of a {platform} post for an UPCOMING event. "
+               "Rewrite it without the quoted problem words and without what they claim. "
+               "Keep the same language and about the same length. Use only the facts given. "
+               "Never state a date, time, place, price or number. Plain text only.")
+
+
+def rewrite_prose(platform, facts, prose, objections, model_id, lesson=None, voice=None):
     """Fix only the parts the judge quoted. Returns (new prose, removed sentences' quotes).
 
     One part at a time because this writer is a 1.5B: a short job with one sentence
@@ -809,10 +850,8 @@ def rewrite_prose(platform, facts, prose, objections, model_id):
         if not text or not hits:
             return text
         quotes = [o["quote"] for o in hits]
-        system = (f"You fix the {_PART[kind]} of a {platform} post for an UPCOMING event. "
-                  "Rewrite it without the quoted problem words and without what they claim. "
-                  "Keep the same language and about the same length. Use only the facts given. "
-                  "Never state a date, time, place, price or number. Plain text only.")
+        system = (_FIX_SYSTEM.format(part=_PART[kind], platform=platform)
+                  + _learned(platform, is_korean(text), lesson, voice))
         ask = json.dumps({"text": text,
                           "problems": [{"words": o["quote"], "why": _PROBLEM[o["category"]]} for o in hits],
                           "facts": {"event_type": event_label(facts.get("event_type"), is_korean(text)),

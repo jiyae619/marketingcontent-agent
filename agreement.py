@@ -1,8 +1,17 @@
-"""Writer/judge agreement loop for the event form.
+"""Writer/judge agreement loop.
 
+    Event form
     draft -> judge.check() -> agreed                      shown to the human
                            -> object -> rewrite -> check  at most MAX_REWRITES times
+                              still object                invented sentences deleted, shown
+                                                          as not agreed
+                              writer unreachable          shown as not agreed, unchanged
                            -> no answer                   shown, marked unchecked
+
+    Free text
+    post  -> judge.check() -> agreed / object / no answer  shown, never changed: the model
+                                                           wrote the dates and places too,
+                                                           so a deletion could cost a real one
 
 Agreement never means "approved": every outcome ends at the human reviewer, and a
 post the two models could not settle is shown with the reasons, never hidden.
@@ -41,6 +50,27 @@ def start(generation_id, prose, content):
     feedback_db.add_agreement_round(generation_id, 0, prose, content)
 
 
+def start_free(generation_id, content):
+    """Queue a Free text post for one check. Safe to repeat, e.g. for a cached post."""
+    with _lock(generation_id):
+        if feedback_db.latest_agreement_round(generation_id) is None:
+            start(generation_id, {"free": content}, content)
+
+
+def has_judge(generator_model):
+    """True when a local judge other than the writer is set up."""
+    # Local judge only. resolve_judge() falls through to a paid model when the local
+    # one is excluded, and this runs on every post without anyone asking for it.
+    try:
+        return judge.resolve_judge("local", generator_model)[3] is providers.call_local
+    except ValueError:
+        return False
+
+
+def _is_free(row):
+    return "free" in row["prose"]
+
+
 def _state(row, error=None):
     if row is None:
         return {"status": "unchecked", "round": None, "content": None, "objections": [],
@@ -49,15 +79,16 @@ def _state(row, error=None):
     if error:   # an objection still stands when its rewrite could not be made
         status = "not_agreed" if row["verdict"] == "object" else "unchecked"
     elif row["verdict"] == "object":
-        status = "needs_rewrite" if row["round"] < MAX_REWRITES else "not_agreed"
+        status = "needs_rewrite" if row["round"] < MAX_REWRITES and not _is_free(row) else "not_agreed"
     else:
         status = row["verdict"] or "waiting"
     return {"status": status, "round": row["round"], "content": row["content"],
             "objections": [o for o in row["objections"] if o["category"] not in judge.ADVISORY],
             "notes": [o for o in row["objections"] if o["category"] in judge.ADVISORY],
-            "removed": row["removed"], "error": error,
-            # The model's own sentences, so a reviewer can point at the wrong one.
-            "written": [s for s in schema_gen._SENT_SPLIT.split(
+            "removed": row["removed"], "error": error, "check_only": _is_free(row),
+            # The model's own sentences, so a reviewer can point at the wrong one. Only
+            # event-form reviews are learned from sentence by sentence.
+            "written": [] if _is_free(row) else [s for s in schema_gen._SENT_SPLIT.split(
                 schema_gen.shown_prose(row["platform"], row["prose"])) if s.strip()]}
 
 
@@ -105,25 +136,22 @@ def _check(generation_id):
     gen, row = feedback_db.get_generation(generation_id), feedback_db.latest_agreement_round(generation_id)
     if row is None or row["verdict"]:
         return _state(row)
-    # Local judge only. resolve_judge() falls through to a paid model when the local
-    # one is excluded, and this runs on every post without anyone asking for it.
-    try:
-        _key, _label, _model, fn = judge.resolve_judge("local", gen["model"])
-    except ValueError:
-        fn = None
-    if fn is not providers.call_local:
+    if not has_judge(gen["model"]):
         return _state(row, "The judge must be a different local model from the writer. "
                            "Set LOCAL_JUDGE_MODEL.")
-    facts, grounded = _facts(gen)
     prose = row["prose"]
-    v = judge.check(schema_gen.shown_prose(gen["platform"], prose), gen["platform"],
-                    model="local", generator_model=gen["model"], source_brief=_brief(facts))
+    if _is_free(row):
+        draft, brief = prose["free"], gen["original_input"]
+    else:
+        facts, grounded = _facts(gen)
+        draft, brief = schema_gen.shown_prose(gen["platform"], prose), _brief(facts)
+    v = judge.check(draft, gen["platform"], model="local", generator_model=gen["model"], source_brief=brief)
     if v["agreed"] is None:
         return _state(row, v["error"])   # not saved, so the next check tries again
     verdict = "agreed" if v["agreed"] else "object"
     content, removed = row["content"], row["removed"]
     invented = [o["quote"] for o in v["objections"] if o["category"] == "hallucination"]
-    if (verdict == "object" and row["round"] >= MAX_REWRITES and invented
+    if (verdict == "object" and row["round"] >= MAX_REWRITES and invented and not _is_free(row)
             and not feedback_db.has_feedback(generation_id)):
         # Out of tries. A made-up fact must not reach the reader, so its sentence goes.
         # The verdict stays "object": nobody has re-read the post since.

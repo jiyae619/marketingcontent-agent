@@ -128,7 +128,7 @@ function App() {
       if (structured) setMovedTopics(data.moved_to_notes || []);
       if (data.generation_id) {
         setGenerationIds((prev) => ({ ...prev, [platform]: data.generation_id }));
-        if (structured) setAgreementFor(platform, { status: 'waiting' });
+        setAgreementFor(platform, { status: 'waiting' });
       }
       return data.generation_id || true;
     } catch (error) {
@@ -216,7 +216,7 @@ function App() {
         if (!id) failed += 1;
         else if (id !== true) written[platform] = id;
       }
-      if (inputMode === 'fields') await settle(written);
+      await settle(written);
       if (failed) {
         showStatus('error', `${failed} of ${selectedPlatforms.length} channels failed — retry them from their tabs.`);
       } else {
@@ -232,7 +232,7 @@ function App() {
     setContentFor(platform, PENDING);
     try {
       const id = await generateOne(platform);
-      if (inputMode === 'fields' && id && id !== true) await settle({ [platform]: id });
+      if (id && id !== true) await settle({ [platform]: id });
     } finally {
       setIsGenerating(false);
     }

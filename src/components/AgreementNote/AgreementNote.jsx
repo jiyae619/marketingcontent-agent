@@ -2,7 +2,7 @@ import PropTypes from 'prop-types';
 import './AgreementNote.css';
 
 const PROBLEM = {
-  hallucination: 'Not in your event details',
+  hallucination: 'Not in what you typed',
   irrelevant: 'Generic filler',
   kr_en_register: 'Wrong language',
   ai_slop: 'Tone',
@@ -26,12 +26,16 @@ const quotes = (items) => items.map((o, i) => (
 
 /** What the writer/judge loop decided about one draft, and why. */
 export function AgreementNote({ state }) {
-  const { status, round, objections = [], notes = [], removed = [], error } = state;
+  const { status, round, objections = [], notes = [], removed = [], error, check_only: checkOnly } = state;
+  // Free text is checked once and never changed, so nobody tried to agree.
+  const headline = checkOnly && status === 'not_agreed'
+    ? 'The judge found a problem. Check it before you approve'
+    : checkOnly && status === 'agreed' ? 'The judge found no problem' : HEADLINE[status] || status;
   const rewrites = status === 'agreed' && round > 0
     ? ` after ${round} rewrite${round === 1 ? '' : 's'}` : '';
   return (
     <div className={`agreement agreement--${status}`} role="status">
-      <p className="agreement-headline">{HEADLINE[status] || status}{rewrites}</p>
+      <p className="agreement-headline">{headline}{rewrites}</p>
       {error && <p className="agreement-detail">{error}</p>}
       {status !== 'agreed' && objections.length > 0 && <ul>{quotes(objections)}</ul>}
       {removed.length > 0 && (
@@ -61,5 +65,6 @@ AgreementNote.propTypes = {
     notes: quoteList,
     removed: PropTypes.arrayOf(PropTypes.string),
     error: PropTypes.string,
+    check_only: PropTypes.bool,
   }).isRequired,
 };

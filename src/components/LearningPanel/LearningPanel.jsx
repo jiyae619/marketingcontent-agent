@@ -28,6 +28,7 @@ function Result({ role, result }) {
       ['Your own examples right', a.yours, b.yours, result.examples]]
     : [['Quality score', a.score, b.score],
       ['Made-up claims removed (lower is better)', a.removed, b.removed],
+      ...(a.unfixed == null ? [] : [['Rewrites that failed (lower is better)', a.unfixed, b.unfixed]]),
       ...(a.failed || b.failed ? [['Unreadable drafts (lower is better)', a.failed, b.failed]] : [])];
   return (
     <>
@@ -129,7 +130,7 @@ export function LearningPanel({ refreshKey, busy }) {
                       ? 'Not in use yet. This test can take 20 minutes or more; you can stop and resume it.'
                       : 'Not in use yet. This test takes a few minutes.')}
                     {open.status === 'passed' && 'Passed: no worse than now.'}
-                    {open.status === 'failed' && 'Failed: worse than now, so it can’t be used.'}
+                    {open.status === 'failed' && 'Failed: worse than now, so it can’t be used. Discard it to get new suggestions.'}
                   </span>
                 </div>
               )}

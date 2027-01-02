@@ -854,8 +854,8 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
 
             v_ver = feedback_db.voice_version(platform)
             channel_template = self.load_prompt_from_md(platform)
-            # A lesson learned from reviews changes the text, so it is part of the key.
-            prompt_version = _prompt_hash(channel_template + json.dumps(
+            # What the reviews taught changes the text, so it is part of the key.
+            prompt_version = _prompt_hash(channel_template + schema_gen.voice_style(platform) + json.dumps(
                 feedback_db.active_lesson('writer'), sort_keys=True))
             # The cache key describes what PRODUCED the text. The submitted fields
             # ARE the input here, so they are serialised with sorted keys — two
@@ -1143,6 +1143,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
             cached = feedback_db.generation_by_cache_key(cache_key)
             if cached:
                 print(f"[cache] HIT  {platform} key={cache_key[:12]}… id={cached['id']}")
+                agreement.start_free(cached['id'], cached['generated_content'])
                 self._json(200, {
                     'content': [{'text': cached['generated_content']}],
                     'generation_id': cached['id'],
@@ -1218,9 +1219,12 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                                     gen_id = existing['id']
                                 result['generation_id'] = gen_id
                                 print(f"[gen] {platform} id={gen_id} score={score:.1f}/100 chars={len(text)}")
-                                # Tiered cascade: heuristic already ran; if it flagged
-                                # this generation, judge it in the background (async).
-                                if JUDGE_ON_GENERATE:
+                                # The app asks for the judge's check next
+                                # (/api/agreement/check) and shows the answer. Grading the
+                                # same post in the background as well would run the local
+                                # judge twice, so that is left for when it can't check.
+                                agreement.start_free(gen_id, text)
+                                if JUDGE_ON_GENERATE and not agreement.has_judge(gen_model):
                                     threading.Thread(
                                         target=self._maybe_judge,
                                         args=(platform, text, gen_id, score, judge_model,

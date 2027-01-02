@@ -91,7 +91,7 @@ check("a suggestion changes nothing by itself", db.active_lesson("writer") == {}
 
 print("learning: testing and using it")
 real = providers.call_local
-seen, mode = [], {"writer": "good", "judge": "good"}
+seen, fixes, mode = [], [], {"writer": "good", "judge": "good"}
 
 
 def fake(prompt, *, model, system=None, **kw):
@@ -108,6 +108,9 @@ def fake(prompt, *, model, system=None, **kw):
         return {"ok": True, "text": json.dumps(a), "output_tokens": 1}
     if mode["writer"] == "broken" and taught:
         return {"ok": True, "text": "{not json"}
+    if system.startswith("You fix the"):
+        fixes.append(taught)
+        return {"ok": True, "text": json.dumps({"text": "" if mode["writer"] == "nofix" and taught else "You will practise."})}
     body = "Bring your resume and we will fix it." if mode["writer"] == "parrot" and taught else "You will practise."
     return {"ok": True, "text": json.dumps({"hook": "Get ready.", "body": [body], "cta": "Join.", "hashtags": []})}
 
@@ -176,7 +179,14 @@ review(g, t, "reject", cats=["tone"], marks=[{"quote": "Ignite your career with 
 check("a new example brings a new suggestion", "writer" in [db.get_lesson(i)["role"] for i in L.maybe_propose()])
 mode["writer"] = "broken"
 w = run("writer")
+check("the writer test covers rewrites, with and without the change", {True, False} == set(fixes))
 check("unreadable drafts are a result, not a dead end", w["status"] == "failed" and w["result"]["after"]["failed"], w)
+with db._connect() as c:
+    c.execute("DELETE FROM lesson_scores")
+db.set_lesson(w["id"], "proposed", None)
+mode["writer"] = "nofix"
+w = run("writer")
+check("a change that breaks rewrites fails", w["status"] == "failed" and w["result"]["after"]["unfixed"], w)
 row = {"objections": [], "output_tokens": 1}
 golden = json.load(open(L.judge_bench.GOLDEN))["samples"]
 bad = [s for s in golden if s["expect_fail"] and s["mutation"]]

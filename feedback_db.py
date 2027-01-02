@@ -247,7 +247,7 @@ CREATE TABLE IF NOT EXISTS publish_log (
 CREATE TABLE IF NOT EXISTS agreement_rounds (
     generation_id INTEGER NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
     round         INTEGER NOT NULL,
-    prose         TEXT NOT NULL,   -- JSON: the model-written parts only
+    prose         TEXT NOT NULL,   -- JSON: the model-written parts only; {"free": post} for Free text
     content       TEXT NOT NULL,   -- the finished post for this round
     verdict       TEXT,            -- agreed | object
     objections    TEXT,            -- JSON: [{category, quote}]
@@ -557,6 +557,7 @@ def reviews_to_learn_from() -> List[Dict]:
             FROM feedback_events f
             JOIN agreement_rounds r ON r.generation_id = f.generation_id
              AND r.round = (SELECT MAX(round) FROM agreement_rounds WHERE generation_id = f.generation_id)
+             AND json_extract(r.prose, '$.free') IS NULL   -- Free text teaches the voice profile
             WHERE f.id = (SELECT MAX(id) FROM feedback_events WHERE generation_id = f.generation_id)
             ORDER BY f.id DESC
         """).fetchall()
@@ -617,6 +618,7 @@ def reviews_since_lesson(role: str) -> int:
         return conn.execute("""
             SELECT COUNT(DISTINCT f.generation_id) FROM feedback_events f
             JOIN agreement_rounds r ON r.generation_id = f.generation_id
+             AND json_extract(r.prose, '$.free') IS NULL
             WHERE f.created_at > COALESCE((SELECT MAX(created_at) FROM lessons WHERE role = ?), 0)
         """, (role,)).fetchone()[0]
 

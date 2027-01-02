@@ -1,7 +1,11 @@
 """Turns the reviewer's verdicts into tested changes to the writer and the judge.
 
-    10 reviews -> suggested change -> tested against the current version -> the human
-    clicks "use" -> live, and can be undone
+    10 reviews, and 2+ examples with a new one among them
+      -> suggested change        one open per model; a new one waits until it is used
+                                 or discarded, also when it failed
+      -> human clicks "test"     compared with the current version
+      -> human clicks "use"      only if it passed; added to first drafts and rewrites, or
+                                 to every check; can be undone
 
 A change is a short list of examples added to a model's instructions. Code builds it
 from the reviewer's own sentences; no model writes it, and nothing goes live untested
@@ -182,16 +186,28 @@ def _writer_cases(lesson):
             for p in ("linkedin", "instagram", "whatsapp") if ("ko" if f["ko"] else "en") in lesson["text"]]
 
 
+# A made-up claim for the writer to take out, because rewrites get the examples too.
+_PLANTED = {True: ("연사는 수천 명의 이직을 도왔습니다.", "실제 예시로 함께 연습합니다."),
+            False: ("Our speaker has helped thousands of people change careers.", "You will practise with real examples.")}
+
+
 def _run_writer(case, text):
+    """Without the voice profile: it changes every few approvals, and each change would
+    throw away the saved answers. The change under test is the only difference."""
     platform, fields = case
     _k, _l, model, _f = generators.resolve(None)
-    post, _facts, flags, err, prose = schema_gen.generate(platform, None, model, fields=fields, lesson=text)
+    post, facts, flags, err, prose = schema_gen.generate(platform, None, model, fields=fields, lesson=text, voice="")
     if err and schema_gen.bad_answer(err):
         # A result, not an outage: it would answer the same on every retry.
-        return {"score": 0, "written": "", "removed": 0, "failed": 1}
+        return {"score": 0, "written": "", "removed": 0, "failed": 1, "unfixed": 0}
     if err:
         raise RuntimeError(err)
-    return {"failed": 0, "score": run_eval(platform, post)["total"], "written": schema_gen.shown_prose(platform, prose),
+    claim, rest = _PLANTED[fields["ko"]]
+    fixed, unfixed = schema_gen.rewrite_prose(platform, facts, {"body": [f"{claim} {rest}"]},
+                                              [{"category": "hallucination", "quote": claim}], model,
+                                              lesson=text, voice="")
+    return {"failed": 0, "unfixed": len(unfixed), "score": run_eval(platform, post)["total"],
+            "written": "\n".join([schema_gen.shown_prose(platform, prose), *fixed["body"]]),
             "removed": sum(f[0].startswith("invented") for f in flags)}
 
 
@@ -232,11 +248,12 @@ def _summary(role, lesson, old, new):
         def side(rows):
             return {"score": round(sum(r["score"] for r in rows.values()) / len(rows), 1),
                     "removed": sum(r["removed"] for r in rows.values()),
-                    "failed": sum(r.get("failed", 0) for r in rows.values())}
+                    "failed": sum(r["failed"] for r in rows.values()),
+                    "unfixed": sum(r["unfixed"] for r in rows.values())}
         a, b, copied = side(old), side(new), _copied(lesson["examples"], new, old)
         return {"before": a, "after": b, "copied": copied, "passed":
                 b["score"] >= a["score"] - SCORE_TOLERANCE and b["removed"] <= a["removed"]
-                and b["failed"] <= a["failed"] and not copied}
+                and b["failed"] <= a["failed"] and b["unfixed"] <= a["unfixed"] and not copied}
     with open(judge_bench.GOLDEN, encoding="utf-8") as f:
         golden = json.load(f)["samples"]
 
@@ -267,7 +284,7 @@ _run_lock = threading.Lock()
 
 def _instructions(role, text):
     base = judge._CHECK_SYSTEM + judge.resolve_judge("local", os.getenv("LOCAL_LLM_MODEL"))[2] \
-        if role == "judge" else generators.resolve(None)[2] + "".join(
+        if role == "judge" else generators.resolve(None)[2] + schema_gen._FIX_SYSTEM + "".join(
             schema_gen.prose_system(p, s) for p, s in schema_gen.CHANNELS.items())
     return hashlib.sha256((base + json.dumps(text, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()[:16]
 
