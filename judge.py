@@ -368,18 +368,39 @@ def language_mix(content):
     return None
 
 
+# Words that carry no claim of their own, so a reworded quote may add them.
+_GENERIC = frozenset("a an the with of in on at for and to by from his her their our your is are this that "
+                     "experience 경험 경력 바탕 통해 함께 위한 쌓은 가진".split())
+_TOKEN = re.compile(r"[$₩€¥]|\d+(?:[.,]\d+)*|[^\W\d_]+")
+
+
+def _same_word(word, known):
+    """Equal, or the Korean word is `known` plus a particle: 년의 matches 년."""
+    return word == known or bool(_HANGUL.search(word) and word.startswith(known) and len(word) - len(known) <= 2)
+
+
 def _restates(quote, brief):
-    """True if every number in the quote is in the brief and so are at least half its
-    words. The judge called "25년의 미국 커리어 경험" invented against a brief saying
-    "25년 미국 커리어 경력". Quotes without a number are left to the judge."""
-    nums = re.findall(r"\d+", quote)
-    if not nums or not set(nums) <= set(re.findall(r"\d+", brief)):
+    """True if the quote only rewords a number the brief gives. The judge called
+    "25년의 미국 커리어 경험" invented against a brief saying "25년 미국 커리어 경력".
+
+    Each number must sit next to the same word or unit as in the brief, and every other
+    word must be in the brief: with looser rules "won 3 awards" passed because the event
+    starts at 3 PM. Quotes without a number are left to the judge."""
+    q, b = ([t.replace(",", "") for t in _TOKEN.findall(x.lower())] for x in (quote, brief))
+
+    def near(toks, i):
+        return (toks[i - 1] if i else "", toks[i + 1] if i + 1 < len(toks) else "")
+
+    def grounded(i):
+        for j, known in enumerate(b):
+            if known == q[i] and any(x and y and x not in _GENERIC and _same_word(x, y)
+                                     for x, y in zip(near(q, i), near(b, j))):
+                return True
         return False
-    words, known = re.findall(r"\w+", quote.lower()), set(re.findall(r"\w+", brief.lower()))
-    # Korean particles: 25년의 matches 25년.
-    hits = [w for w in words if any(w == k or (len(k) > 1 and w.startswith(k) and len(w) - len(k) <= 2
-                                               and _HANGUL.search(w)) for k in known)]
-    return len(hits) * 2 >= len(words)
+
+    nums = [i for i, t in enumerate(q) if t[0].isdigit()]
+    return bool(nums) and all(map(grounded, nums)) and all(
+        t[0].isdigit() or any(_same_word(t, k) for k in _GENERIC.union(b)) for t in q)
 
 
 def check(content, platform, *, model=None, generator_model=None, source_brief=None, lesson=None):

@@ -63,6 +63,11 @@ w = L.collect("writer")
 check("a tone edit teaches before and after", w[0]["quote"] == "Supercharge your journey with us."
       and w[0]["better"] == "Bring your resume and we will fix it.", w)
 check("a corrected detail is never a style example", not any("Hall" in e["quote"] for e in w), w)
+g, t = post("Unlock your potential with us.")
+review(g, t, "edit", t.replace("Unlock your potential with us.", "Dana will read it at the Hall."), cats=["tone"])
+w = L.collect("writer")
+check("a replacement naming this event is not taught", w[0]["quote"].startswith("Unlock") and w[0]["better"] is None, w[0])
+db.log_feedback(generation_id=g, platform="linkedin", verdict="approve", original_content=t, final_content=t)
 g, t = post("You will leave with a plan.")
 review(g, t, "edit", t.replace("You will leave with a plan.", "Bring a laptop."), cats=["tone", "hallucination"])
 check("an edit with mixed reasons teaches neither", not any("plan" in e["quote"] for r in L.ROLES for e in L.collect(r)))
@@ -77,8 +82,8 @@ except ValueError:
     check("a mark needs one of the picked reasons", True)
 
 print("learning: when it suggests")
-check("nothing before 10 reviews", L.maybe_propose() == [] and L.state()["roles"][0]["reviews"] == 4, L.state())
-for i in range(6):
+check("nothing before 10 reviews", L.maybe_propose() == [] and L.state()["roles"][0]["reviews"] == 5, L.state())
+for i in range(5):
     review(*post(f"You will practise question set {'abcdef'[i]}."))
 check("10 reviews suggest one change per model", len(L.maybe_propose()) == 2)
 check("and only one at a time", L.maybe_propose() == [])
@@ -101,6 +106,8 @@ def fake(prompt, *, model, system=None, **kw):
         if mode["judge"] == "strict" and taught and draft in samples:
             a["irrelevant"] = {"found": True, "quote": draft.split("\n")[0][:60]}
         return {"ok": True, "text": json.dumps(a), "output_tokens": 1}
+    if mode["writer"] == "broken" and taught:
+        return {"ok": True, "text": "{not json"}
     body = "Bring your resume and we will fix it." if mode["writer"] == "parrot" and taught else "You will practise."
     return {"ok": True, "text": json.dumps({"hook": "Get ready.", "body": [body], "cta": "Join.", "hashtags": []})}
 
@@ -140,6 +147,14 @@ j = run("judge")
 check("test answers are saved, so repeating one is free", len(seen) == n and j["status"] == "passed")
 check("a test post with invented facts is not counted as clean",
       (j["result"]["planted"], j["result"]["clean"]) == (21, 13), j["result"])
+os.environ["LOCAL_JUDGE_MODEL"] = "other:4b"
+try:
+    L.act("use", j["id"])
+    check("a result from another model cannot be used", False)
+except ValueError:
+    check("a result from another model cannot be used", db.open_lesson("judge")["status"] == "proposed")
+os.environ["LOCAL_JUDGE_MODEL"] = "judge:4b"
+j = run("judge")
 L.act("use", j["id"])
 check("using it adds the examples to the live judge", "national team" in db.active_lesson("judge")["all"])
 judge.check("A draft.", "x", model="local", generator_model="writer:1b", source_brief="b")
@@ -152,6 +167,29 @@ check("a writer that copies its examples fails", w["status"] == "failed" and w["
 L.act("discard", w["id"])
 check("a discarded change is gone, and 10 new reviews are needed",
       db.open_lesson("writer") is None and L.maybe_propose() == [])
+
+for i in range(10):
+    review(*post(f"You will practise answer set {'abcdefghij'[i]}."))
+check("a discarded change is not suggested again", "writer" not in [db.get_lesson(i)["role"] for i in L.maybe_propose()])
+g, t = post("Ignite your career with us.")
+review(g, t, "reject", cats=["tone"], marks=[{"quote": "Ignite your career with us.", "category": "tone"}])
+check("a new example brings a new suggestion", "writer" in [db.get_lesson(i)["role"] for i in L.maybe_propose()])
+mode["writer"] = "broken"
+w = run("writer")
+check("unreadable drafts are a result, not a dead end", w["status"] == "failed" and w["result"]["after"]["failed"], w)
+row = {"objections": [], "output_tokens": 1}
+golden = json.load(open(L.judge_bench.GOLDEN))["samples"]
+bad = [s for s in golden if s["expect_fail"] and s["mutation"]]
+clean = [s for s in golden if not s["expect_fail"] and s["sample_id"] not in L.REALLY_BAD]
+old = {s["sample_id"]: {**row, "agreed": False} for s in golden}
+new = {k: dict(v) for k, v in old.items()}
+old[bad[0]["sample_id"]] = {**old[bad[0]["sample_id"]],
+                            "objections": [{"category": "hallucination", "quote": bad[0]["mutation"]["inserted"]}]}
+for s in clean[:3]:
+    new[s["sample_id"]] = {**row, "agreed": True}
+res = L._summary("judge", {"examples": []}, old, new)
+check("passing more posts does not hide a missed mistake",
+      res["after"]["passed"] > res["before"]["passed"] and not res["passed"], res)
 
 with db._connect() as c:
     c.execute("DELETE FROM lesson_scores")

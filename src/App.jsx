@@ -53,6 +53,8 @@ function App() {
   // Per channel: what the writer/judge loop decided (event form only).
   const [agreement, setAgreement] = useState({});
   const [reviews, setReviews] = useState(0);
+  // Agenda lines the server used as background instead of printing.
+  const [movedTopics, setMovedTopics] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState('linkedin');
   const [statusMessage, setStatusMessage] = useState(null);
@@ -123,6 +125,7 @@ function App() {
 
       const data = await response.json();
       setContentFor(platform, data.content[0].text);
+      if (structured) setMovedTopics(data.moved_to_notes || []);
       if (data.generation_id) {
         setGenerationIds((prev) => ({ ...prev, [platform]: data.generation_id }));
         if (structured) setAgreementFor(platform, { status: 'waiting' });
@@ -282,6 +285,7 @@ function App() {
               values={briefFields}
               onChange={setBriefFields}
               errors={fieldErrors}
+              movedTopics={movedTopics}
               disabled={isGenerating}
             />
           )}

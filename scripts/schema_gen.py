@@ -430,7 +430,8 @@ def assemble(platform, facts, prose):
 # which code writes, so deleting a prose sentence that makes a logistics claim
 # costs the reader nothing. Whole sentences go, never words, so what is left
 # still reads as language.
-_SENT_SPLIT = re.compile(r"(?<=[.!?。])\s+|\n+")
+# "Dr. Lee" is not two sentences.
+_SENT_SPLIT = re.compile(r"(?<=[.!?。])(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bProf\.)\s+|\n+")
 _DIGITS = re.compile(r"\d+")
 _RELATIVE_TIME = re.compile(
     r"\b(?:today|tonight|tomorrow|yesterday|this (?:week|weekend|month)|"
@@ -452,20 +453,27 @@ _RANK = (r"(?:industry|leading|renowned|world-renowned|acclaimed|seasoned|top|ve
          r"well-known|world-class|award-winning|best-?selling|certified|experienced)")
 _ROLE = r"(?:experts?|leaders?|veterans?|authorit(?:y|ies)|professionals?|speakers?|coach(?:es)?|mentors?|authors?|instructors?)"
 _CROWD = r"(?:countless|numerous|hundreds of|thousands of|dozens of|millions of)"
+# "Stand out among hundreds of candidates" is about the reader; "helped hundreds of
+# candidates" is a claim. So a crowd counts only next to a word about what was done.
+_DID = (r"(?:help|coach|train|mentor|advis|guid|teach|taught|support|plac|trusted|join|alongside|"
+        r"work(?:ed|ing|s)? with)\w*")
+_KO_DID = r"(?:도[왔와운움]|코칭|지도|멘토링|상담|이끌|이끈|배출|합격시|채용한|가르[쳐쳤친]|함께한|교육한)"
+# An expert the reader wants to become, or an audience, is not a claim either.
+_KO_AIM = r"(?! ?(?:가|를|로|으로)? ?(?:되|꿈꾸|성장|거듭|위한|지망|목표))"
 _TRACK_RECORD = re.compile(
     rf"\b(?:years|decades) of (?:[\w-]+ ){{0,3}}(?:experience|expertise)\b"
-    rf"|\b{_CROWD} (?:[\w-]+ ){{0,2}}(?:professionals|people|candidates|clients|students|"
+    rf"|\b{_DID} (?:[\w-]+ ){{0,3}}{_CROWD} (?:[\w-]+ ){{0,2}}(?:professionals|people|candidates|clients|students|"
     rf"attendees|companies|teams|leaders|founders|careers|job seekers|participants)\b"
     rf"|\b(?:award-winning|best-?selling|world-renowned|renowned|acclaimed)\b"
-    rf"|\b{_RANK} (?:{_RANK} )?{_ROLE}\b"
+    rf"|(?<!\bfor )\b{_RANK} (?:{_RANK} )?{_ROLE}\b"
     r"|\bworld['’]s (?:leading|top|best|premier)\b"
     # Only after with/from/by: "for leaders who are new to managing" is the audience.
     r"|\b(?:with|from|by) (?:\w+ )?(?:experts?|leaders?|mentors?|coach(?:es)?|veterans?) who (?:have|has|are|is)\b"
     r"|\b(?:someone|entrepreneurs|founders|peers) who (?:has|have) (?:successfully |already )?(?:navigated|built|led|scaled|done|been)\b"
-    r"|(?:전문가|리더|업계 관계자)(?:들과|들이|들의|들을|들에게)"
+    r"|(?:전문가|리더|업계 관계자)(?:들과|들이|들의|들을|들에게)(?! ?위한)"
     r"|(?:다년간|수년간|수십 ?년간|오랜 (?:경험|경력)|풍부한 (?:경험|경력)|화려한 경력|수상 경력|베스트셀러)"
-    r"|(?:수많은|수백 ?명|수천 ?명|수만 ?명)"
-    r"|(?:업계|분야|최고의?|저명한|유명한?|베테랑|검증된|국내외|노련한) ?(?:최고의? ?)?(?:전문가|리더|강사|멘토|코치)", re.I)
+    rf"|(?:수많은|수백 ?명|수천 ?명|수만 ?명)[^.!?。\n]{{0,25}}?{_KO_DID}"
+    r"|(?:업계|분야|최고의?|저명한|유명한?|베테랑|검증된|국내외|노련한) ?(?:최고의? ?)?(?:전문가|리더|강사|멘토|코치)" + _KO_AIM, re.I)
 # "1명에게 무료 1:1 상담" in the brief became "register and get a free 1:1 session": an
 # offer for one person, promised to every reader of a paid event.
 _FREE = re.compile(r"\bfree\b|무료", re.I)
@@ -692,10 +700,21 @@ def compose(platform, facts, brief, prose):
     """Finished post from the model's prose: every code guard, then assembly.
     Returns (text, scrubbed prose, flags). Also run on each rewrite, so a revised
     sentence passes the same guards as a first draft."""
+    # Stripped part by part, before assembly: the judge, the reject list and the
+    # learning examples all read the prose, so it must say what the post says.
+    strip_flags = []
+
+    def strip(part):
+        part, found = strip_ungrounded(strip_markdown(part or ""), brief)
+        strip_flags.extend(f for f in found if f[0] != "restyle")   # the whole post reports those
+        return part.strip()
+
+    prose = {**prose, "hook": strip(prose.get("hook")), "cta": strip(prose.get("cta")),
+             "body": [b for b in map(strip, prose.get("body") or []) if b]}
     prose, scrub_flags = scrub_prose(prose, facts)
     text = assemble(platform, facts, prose)
     text, flags = strip_ungrounded(strip_markdown(text), brief)
-    flags = scrub_flags + flags
+    flags = scrub_flags + strip_flags + flags
     flags += flag_prose_contradictions(text, facts, brief)
     flags += flag_restyle(text, facts.get("event_type"), is_korean(text))
     return text, prose, flags
@@ -718,11 +737,39 @@ _PART = {"hook": "opening sentence", "body": "paragraph", "cta": "closing senten
 
 
 def delete_quoted(text, quotes):
-    """Drop every sentence containing (part of) a quoted phrase. Whole sentences go,
-    for the same reason scrub_prose() works that way."""
-    pieces = [p for q in quotes for p in re.split(r"\.{3}|…|\n+|(?<=[.!?。])\s+", q) if p.strip()]
-    return " ".join(x.strip() for x in _SENT_SPLIT.split(text or "")
-                    if x.strip() and not any(judge.quote_in(p, x) for p in pieces))
+    """Drop every sentence a quoted phrase touches. Whole sentences go, for the same
+    reason scrub_prose() works that way.
+
+    Matched on whole words: "Dr." must not hit "hundred" and "address"."""
+    sents = [x.strip() for x in _SENT_SPLIT.split(text or "") if x.strip()]
+    words = [(w, i) for i, x in enumerate(sents) for w in re.findall(r"[^\W_]+", x.lower())]
+    gone = set()
+
+    def mark(part):
+        q = re.findall(r"[^\W_]+", part.lower())
+        found = False
+        for i in range(len(words) - len(q) + 1 if q else 0):
+            run = words[i:i + len(q)]
+            # A Korean quote may stop before the particle: 경력 in 경력을.
+            if all(w == k or (n == len(q) - 1 and is_korean(w) and w.startswith(k))
+                   for n, ((w, _), k) in enumerate(zip(run, q))):
+                gone.update(s for _, s in run)
+                found = True
+        return found
+
+    def long_enough(parts):
+        """Parts of 3+ words, or just the longest: "She ... won" must not hit every "she"."""
+        size = {p: len(p.split()) for p in parts if p.strip()}
+        return [p for p in size if size[p] >= 3] or sorted(size, key=size.get)[-1:]
+
+    for quote in quotes:
+        hit = False
+        for part in long_enough(re.split(r"\.{3}|…|\n+", quote)):
+            # A quote can run on into the next paragraph, so try its sentences too.
+            hit = mark(part) or any([mark(p) for p in _SENT_SPLIT.split(part) if len(p.split()) >= 3]) or hit
+        if not hit:
+            gone.update(i for i, x in enumerate(sents) if judge.quote_in(quote, x))
+    return " ".join(x for i, x in enumerate(sents) if i not in gone)
 
 
 def keeps_claim(quote, text):
@@ -736,12 +783,22 @@ def keeps_claim(quote, text):
     return any(" " + " ".join(q[i:i + n]) + " " in t for i in range(len(q) - n + 1))
 
 
+class WriterUnavailable(RuntimeError):
+    """The writer could not be reached. Says nothing about the draft, so try again."""
+
+
+def bad_answer(err):
+    """True when the model did answer, but unusably. At temperature 0 it would do so again."""
+    return str(err).startswith(("unparseable", "Empty response"))
+
+
 def rewrite_prose(platform, facts, prose, objections, model_id):
     """Fix only the parts the judge quoted. Returns (new prose, removed sentences' quotes).
 
     One part at a time because this writer is a 1.5B: a short job with one sentence
     in and one out, and the parts nobody objected to cannot get worse. If it keeps
     the claim, or its answer is empty or cut off, code deletes the sentence instead.
+    Raises WriterUnavailable when there was no answer at all.
     """
     out = json.loads(json.dumps(prose))
     removed = []
@@ -765,6 +822,8 @@ def rewrite_prose(platform, facts, prose, objections, model_id):
         got, err = call(model_id, system, ask, {
             "type": "object", "additionalProperties": False, "required": ["text"],
             "properties": {"text": {"type": "string", "maxLength": max(120, len(text) * 3 // 2)}}})
+        if err and not bad_answer(err):
+            raise WriterUnavailable(err)
         new = strip_markdown(str((got or {}).get("text") or "")).strip()
         # Never more sentences than it replaces: the extra ones are padding, and the
         # last is often cut off by the length cap ("The event is a Sem").

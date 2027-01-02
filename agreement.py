@@ -13,6 +13,7 @@ the order (see /api/agreement/* in server.py) and an interrupted loop can resume
 import json
 import os
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [p for p in (HERE, os.path.join(HERE, "scripts"), os.path.join(HERE, "testing/core"))
@@ -26,6 +27,15 @@ from evaluators import evaluate as run_eval  # noqa: E402
 
 MAX_REWRITES = 2
 
+# One step at a time per post. A reload can ask for a rewrite that is already running;
+# the second request waits, then finds the work done.
+_locks, _locks_guard = {}, threading.Lock()
+
+
+def _lock(generation_id):
+    with _locks_guard:
+        return _locks.setdefault(generation_id, threading.Lock())
+
 
 def start(generation_id, prose, content):
     feedback_db.add_agreement_round(generation_id, 0, prose, content)
@@ -36,8 +46,8 @@ def _state(row, error=None):
         return {"status": "unchecked", "round": None, "content": None, "objections": [],
                 "notes": [], "removed": [], "written": [],
                 "error": error or "This saved post is older than the judge check."}
-    if error:
-        status = "unchecked"
+    if error:   # an objection still stands when its rewrite could not be made
+        status = "not_agreed" if row["verdict"] == "object" else "unchecked"
     elif row["verdict"] == "object":
         status = "needs_rewrite" if row["round"] < MAX_REWRITES else "not_agreed"
     else:
@@ -81,6 +91,17 @@ def _save_content(gen, content):
 
 def check(generation_id):
     """Have the judge review the latest draft. Repeating a finished check is free."""
+    with _lock(generation_id):
+        return _check(generation_id)
+
+
+def rewrite(generation_id):
+    """Have the writer fix what the judge quoted, as a new round to be checked."""
+    with _lock(generation_id):
+        return _rewrite(generation_id)
+
+
+def _check(generation_id):
     gen, row = feedback_db.get_generation(generation_id), feedback_db.latest_agreement_round(generation_id)
     if row is None or row["verdict"]:
         return _state(row)
@@ -118,16 +139,23 @@ def check(generation_id):
     return _state(feedback_db.latest_agreement_round(generation_id))
 
 
-def rewrite(generation_id):
-    """Have the writer fix what the judge quoted, as a new round to be checked."""
+def _rewrite(generation_id):
     gen, row = feedback_db.get_generation(generation_id), feedback_db.latest_agreement_round(generation_id)
     if _state(row)["status"] != "needs_rewrite":
         return _state(row)
     if feedback_db.has_feedback(generation_id):
         return _state(row, "Already reviewed, so it was left as it is.")
     facts, grounded = _facts(gen)
-    prose, removed = schema_gen.rewrite_prose(gen["platform"], facts, row["prose"],
-                                              row["objections"], gen["model"])
+    # Tone notes are advice. Sent along, a failed rewrite would delete their sentence.
+    blocking = [o for o in row["objections"] if o["category"] not in judge.ADVISORY]
+    try:
+        prose, removed = schema_gen.rewrite_prose(gen["platform"], facts, row["prose"],
+                                                  blocking, gen["model"])
+    except schema_gen.WriterUnavailable as e:
+        # No round saved and nothing deleted, so generating again picks up from here.
+        return _state(row, f"The writer could not be reached, so this was not rewritten ({e}).")
+    if feedback_db.has_feedback(generation_id):   # reviewed while the writer was working
+        return _state(row, "Already reviewed, so it was left as it is.")
     content, prose, _flags = schema_gen.compose(gen["platform"], facts, grounded, prose)
     feedback_db.add_agreement_round(generation_id, row["round"] + 1, prose, content,
                                     row["removed"] + removed)

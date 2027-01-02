@@ -161,7 +161,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
     # for security is "localhost", not "5173": a remote page's browser-set Origin
     # header can never read as localhost/127.0.0.1, so this can't be spoofed by an
     # actual attacker the way a wildcard could.
-    _LOCAL_ORIGIN_RE = re.compile(r'^https?://(localhost|127\.0\.0\.1)(:\d+)?$')
+    _LOCAL_ORIGIN_RE = re.compile(r'^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$')
 
     def end_headers(self):
         # CORS used to be wildcard-open with no auth behind it — meaning any
@@ -634,7 +634,23 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
         
         return prompt
     
+    def _refused_post(self):
+        """Refuse a POST sent by another website. The CORS headers only stop that page
+        READING the reply; without this the action still happened. A browser always
+        sends Origin on a cross-site POST, and a JSON body needs a preflight that
+        end_headers() does not grant. Tools without an Origin (curl) still work."""
+        origin = self.headers.get('Origin')
+        if origin and not self._LOCAL_ORIGIN_RE.match(origin):
+            self._json(403, {'error': 'requests from other websites are not allowed'})
+            return True
+        if (self.headers.get('Content-Type') or '').split(';')[0].strip().lower() != 'application/json':
+            self._json(415, {'error': 'Content-Type must be application/json'})
+            return True
+        return False
+
     def do_POST(self):
+        if self._refused_post():
+            return
         # /api/copies — human verdict on generated content (approve / edit / reject),
         # optionally carrying one flag from the shared taxonomy.
         # /api/oauth/<platform>/disconnect — soft-delete the account (see
@@ -819,6 +835,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                 self._json(400, {'error': f'Unknown platform: {platform}'})
                 return
             fields = data.get('fields') or {}
+            moved = brief_fields.moved_to_notes(fields.get('topics'))
 
             # Validate BEFORE resolving a model or touching the cache: a bad form
             # should cost nothing and come back with every error at once.
@@ -850,7 +867,8 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
             cached = feedback_db.generation_by_cache_key(cache_key)
             if cached:
                 self._json(200, {'content': [{'text': cached['generated_content']}],
-                                 'generation_id': cached['id'], 'from_cache': True})
+                                 'generation_id': cached['id'], 'from_cache': True,
+                                 'moved_to_notes': moved})
                 return
 
             text, facts, flags, err, prose = schema_gen.generate(
@@ -860,7 +878,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
 
             ev = run_eval(platform, text)
             result = {'content': [{'text': text}], 'generator_model': resolved_model,
-                      'grounding_flags': flags, 'facts': facts,
+                      'grounding_flags': flags, 'facts': facts, 'moved_to_notes': moved,
                       'eval': {'total': ev['total'], 'criteria': ev['criteria']}}
             try:
                 gen_id = feedback_db.log_generation(

@@ -65,6 +65,11 @@ for q, real in (("25년의 미국 커리어 경험을 바탕으로", False), ("3
                 ("25년간 구글과 애플에서 채용을 총괄한", True)):
     check(f"a reworded number from the brief is not an invention: {q}",
           judge._restates(q, KO_BRIEF) is not real)
+EN_BRIEF = "Speaker: Dana Lee\nDate: March 10, 2027\nTime: 3 PM PST\nPrice: $50\nTopics: resume writing"
+for q, same in (("Dana Lee won 3 awards for resume writing", False), ("free lunch with Dana Lee at 3 PM", False),
+                ("Dana Lee trained 10 Google recruiters in resume writing", False),
+                ("resume writing with Dana Lee at 3 PM", True), ("on March 10 with Dana Lee", True)):
+    check(f"a number from the brief does not excuse a new claim: {q}", judge._restates(q, EN_BRIEF) is same)
 reply["text"] = "sorry"
 check("unparseable is no verdict", judge.check(POST, "x", source_brief="b")["agreed"] is None)
 check("judge runs at temperature 0", sent[-1]["temperature"] == 0)

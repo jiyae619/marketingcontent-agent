@@ -592,6 +592,13 @@ def open_lesson(role: str) -> Optional[Dict]:
     return _one_lesson("role = ? AND status IN ('proposed', 'passed', 'failed')", (role,))
 
 
+def past_lesson_texts(role: str) -> List[Dict]:
+    """Every change ever suggested for a role, whatever became of it."""
+    with _connect() as conn:
+        return [json.loads(r["text"]) for r in
+                conn.execute("SELECT text FROM lessons WHERE role = ?", (role,))]
+
+
 def current_lesson(role: str) -> Optional[Dict]:
     return _one_lesson("role = ? AND status = 'active'", (role,))
 

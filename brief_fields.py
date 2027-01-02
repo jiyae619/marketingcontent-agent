@@ -52,9 +52,18 @@ _TIME_RE = re.compile(r"^(?P<h>\d{1,2}):(?P<m>\d{2})$")
 _ONLINE_WORD = re.compile(
     r"(?:online|virtual|webinar|zoom|google|meet|microsoft|teams|youtube|live|livestream|link|meeting|via|on"
     r"|온라인|화상|웨비나|줌|구글|미트|팀즈|유튜브|라이브|링크|미팅|회의)(?:으로|로|에서)?", re.I)
-# An agenda item is a phrase. A whole sentence in that box is background, and printing
-# it word for word is how a brief's own notes ended up inside a post.
-_AGENDA_MAX = 40
+# An agenda item is a phrase or a question. A statement or a paragraph in that box is
+# background, and printing it word for word is how a brief's own notes ended up inside a
+# post. Korean says the same in about half the characters.
+_AGENDA_MAX, _AGENDA_MAX_KO = 90, 40
+
+
+def moved_to_notes(topics):
+    """The agenda lines that will be used as background instead of printed."""
+    def is_note(t):
+        ko = re.search(r"[가-힣]", t)
+        return len(t) > (_AGENDA_MAX_KO if ko else _AGENDA_MAX) or (t[-1] in ".。" and len(t.split()) >= 6)
+    return [t for t in (str(x).strip() for x in topics or []) if t and is_note(t)]
 
 _MONTHS_KO = "1월 2월 3월 4월 5월 6월 7월 8월 9월 10월 11월 12월".split()
 
@@ -187,7 +196,7 @@ def validate(payload, ko=False):
         except FieldError as e:
             errors[name] = str(e)
 
-    prose = [t for t in facts["topics"] if len(t) > _AGENDA_MAX or t[-1] in ".!?。"]
+    prose = moved_to_notes(facts["topics"])
     if prose:
         facts["topics"] = [t for t in facts["topics"] if t not in prose]
         facts["notes"] = "\n".join([*prose, *filter(None, [facts["notes"]])])

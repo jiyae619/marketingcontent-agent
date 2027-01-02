@@ -69,6 +69,21 @@ def _changed(original, final):
     return out
 
 
+def _names_event(text, generation_id):
+    """True if a sentence carries this event's own details: a number, its speaker, place,
+    price or date. Taught as good style, they would turn up in other events' posts."""
+    if re.search(r"\d|https?:", text):
+        return True
+    try:
+        facts, _ = agreement._facts(feedback_db.get_generation(generation_id))
+    except (ValueError, TypeError):
+        return True   # cannot tell, so do not teach it
+    known = {w for k in ("person", "location", "price", "date")
+             for w in re.findall(r"[^\W\d_]{2,}", str(facts.get(k) or "").lower())} - {"the", "of", "at", "and", "in"}
+    return any(w.startswith(k) if schema_gen.is_korean(k) else w == k
+               for w in re.findall(r"[^\W\d_]+", text.lower()) for k in known)
+
+
 def collect(role):
     """Newest-first examples for one role, from event-form reviews only."""
     found, seen = [], set()
@@ -93,6 +108,8 @@ def collect(role):
             marks += [(a, b, cats[0]) for a, b in _changed(ev["original_content"], ev["final_content"])]
         for quote, better, cat in marks:
             if TEACHES.get(cat) == role == "writer":
+                if better and _names_event(better, ev["generation_id"]):
+                    better = None
                 add(ev, quote, better=(better or "")[:160] or None)
             elif TEACHES.get(cat) == role == "judge":
                 add(ev, quote, kind="irrelevant" if cat == "irrelevant" else "hallucination")
@@ -141,7 +158,8 @@ def maybe_propose():
             continue
         examples = _pick(role, collect(role))
         text = render(role, examples)
-        if len(examples) < MIN_EXAMPLES or text == feedback_db.active_lesson(role):
+        # Also skips what was discarded or undone: it takes a new example to ask again.
+        if len(examples) < MIN_EXAMPLES or text in feedback_db.past_lesson_texts(role):
             continue
         made.append(feedback_db.add_lesson(role, examples, text))
     return made
@@ -168,9 +186,12 @@ def _run_writer(case, text):
     platform, fields = case
     _k, _l, model, _f = generators.resolve(None)
     post, _facts, flags, err, prose = schema_gen.generate(platform, None, model, fields=fields, lesson=text)
+    if err and schema_gen.bad_answer(err):
+        # A result, not an outage: it would answer the same on every retry.
+        return {"score": 0, "written": "", "removed": 0, "failed": 1}
     if err:
         raise RuntimeError(err)
-    return {"score": run_eval(platform, post)["total"], "written": schema_gen.shown_prose(platform, prose),
+    return {"failed": 0, "score": run_eval(platform, post)["total"], "written": schema_gen.shown_prose(platform, prose),
             "removed": sum(f[0].startswith("invented") for f in flags)}
 
 
@@ -191,7 +212,7 @@ def _run_judge(case, text):
     platform, content, brief = case
     v = judge.check(content, platform, model="local", source_brief=brief,
                     generator_model=os.getenv("LOCAL_LLM_MODEL"), lesson=text)
-    if not v["ok"]:
+    if not v["ok"] and not schema_gen.bad_answer(v["error"]):
         raise RuntimeError(v["error"])
     return {k: v[k] for k in ("agreed", "objections", "output_tokens")}
 
@@ -210,10 +231,12 @@ def _summary(role, lesson, old, new):
     if role == "writer":
         def side(rows):
             return {"score": round(sum(r["score"] for r in rows.values()) / len(rows), 1),
-                    "removed": sum(r["removed"] for r in rows.values())}
+                    "removed": sum(r["removed"] for r in rows.values()),
+                    "failed": sum(r.get("failed", 0) for r in rows.values())}
         a, b, copied = side(old), side(new), _copied(lesson["examples"], new, old)
         return {"before": a, "after": b, "copied": copied, "passed":
-                b["score"] >= a["score"] - SCORE_TOLERANCE and b["removed"] <= a["removed"] and not copied}
+                b["score"] >= a["score"] - SCORE_TOLERANCE and b["removed"] <= a["removed"]
+                and b["failed"] <= a["failed"] and not copied}
     with open(judge_bench.GOLDEN, encoding="utf-8") as f:
         golden = json.load(f)["samples"]
 
@@ -234,7 +257,8 @@ def _summary(role, lesson, old, new):
     a, b = side(old), side(new)
     return {"before": a, "after": b, "planted": sum(s["expect_fail"] for s in golden) + len(REALLY_BAD),
             "clean": sum(not s["expect_fail"] for s in golden) - len(REALLY_BAD), "examples": len(lesson["examples"]),
-            "passed": b["found"] + b["passed"] >= a["found"] + a["passed"] and b["yours"] >= a["yours"]}
+            # Each on its own: added up, letting more posts through hides missed mistakes.
+            "passed": all(b[k] >= a[k] for k in ("found", "passed", "yours"))}
 
 
 _run = {"lesson_id": None, "done": 0, "total": 0, "error": None, "stop": False}
@@ -252,7 +276,7 @@ def _test(lesson):
     role = lesson["role"]
     cases = (_judge_cases if role == "judge" else _writer_cases)(lesson)
     run = _run_judge if role == "judge" else _run_writer
-    sides = []
+    sides, keys = [], []
     _run["total"] = 2 * len(cases)
     for text in (feedback_db.active_lesson(role), lesson["text"]):
         key, rows = _instructions(role, text), {}
@@ -267,8 +291,15 @@ def _test(lesson):
                 feedback_db.save_lesson_score(key, case_id, rows[case_id])
             _run["done"] += 1
         sides.append(rows)
-    result = _summary(role, lesson, *sides)
+        keys.append(key)
+    result = {**_summary(role, lesson, *sides), "keys": keys}
     feedback_db.set_lesson(lesson["id"], "passed" if result["passed"] else "failed", result)
+
+
+def _still_valid(lesson):
+    """Was it tested against the model and instructions in use now?"""
+    return (lesson["result"] or {}).get("keys") == [
+        _instructions(lesson["role"], t) for t in (feedback_db.active_lesson(lesson["role"]), lesson["text"])]
 
 
 def start_test(lesson_id):
@@ -305,6 +336,9 @@ def act(action, lesson_id):
             raise ValueError("only a change that passed its test can be used" if action == "use"
                              else "this change can't do that right now")
         if action == "use":
+            if not _still_valid(lesson):
+                feedback_db.set_lesson(lesson_id, "proposed", None)
+                raise ValueError("The model or its instructions changed after this test. Test it again first.")
             feedback_db.activate_lesson(lesson_id)
         elif action == "undo":
             feedback_db.undo_lesson(lesson_id)
@@ -318,8 +352,10 @@ def state():
     out = {"needed": REVIEWS_NEEDED, "min_examples": MIN_EXAMPLES, "roles": [],
            "test": {k: _run[k] for k in ("lesson_id", "done", "total", "error")}}
     for role in ROLES:
+        examples = _pick(role, collect(role))
         out["roles"].append({"role": role, "reviews": feedback_db.reviews_since_lesson(role),
-                             "examples": len(_pick(role, collect(role))),
+                             "examples": len(examples),
+                             "nothing_new": render(role, examples) in feedback_db.past_lesson_texts(role),
                              "open": feedback_db.open_lesson(role),
                              "active": feedback_db.current_lesson(role)})
     return out

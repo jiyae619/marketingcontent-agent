@@ -119,7 +119,8 @@ def main():
         for i, (s, run) in enumerate(todo, 1):
             t0 = time.time()
             v = judge.check(s["content"], s["platform"], model="local",
-                            generator_model=s["base_model"], source_brief=s["brief"])
+                            generator_model=s["base_model"], source_brief=s["brief"],
+                            lesson={})   # never the live lesson: saved rows must stay comparable
             row = {"model": model, "sample_id": s["sample_id"], "run": run,
                    **{k: v[k] for k in ("ok", "agreed", "objections", "dropped", "error",
                                         "output_tokens")},

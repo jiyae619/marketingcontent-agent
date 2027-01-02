@@ -50,7 +50,7 @@ const FALLBACK_SPEC = {
  * validation to show them sooner — that would be the same rule in two places,
  * and the two would disagree.
  */
-export function BriefForm({ values, onChange, errors = {}, disabled }) {
+export function BriefForm({ values, onChange, errors = {}, movedTopics = [], disabled }) {
     const [spec, setSpec] = useState(null);
 
     useEffect(() => {
@@ -163,6 +163,12 @@ export function BriefForm({ values, onChange, errors = {}, disabled }) {
                     {labelFor(f)}{f.required && <span className="required"> *</span>}
                 </label>
                 {control}
+                {f.name === 'topics' && movedTopics.length > 0 && (
+                    <p className="form-hint">
+                        {ko ? '목록에는 넣지 않고 배경 정보로 썼습니다: ' : 'Used as background, not listed in the agenda: '}
+                        {movedTopics.map((t) => `“${t}”`).join(', ')}
+                    </p>
+                )}
                 {err && <span className="field-error">{err}</span>}
             </div>
         );
@@ -188,5 +194,6 @@ BriefForm.propTypes = {
     values: PropTypes.object.isRequired,
     onChange: PropTypes.func.isRequired,
     errors: PropTypes.object,
+    movedTopics: PropTypes.arrayOf(PropTypes.string),
     disabled: PropTypes.bool,
 };

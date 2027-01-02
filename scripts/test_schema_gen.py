@@ -225,6 +225,24 @@ def main():
               "Made for leaders who are new to managing.",
               "이력서에 경력을 정리하는 방법을 배웁니다.", "여러분의 경험을 이야기해 보세요."):
         check(f"ordinary sentence kept: {s}", body_of(s) == s, body_of(s))
+    for s in ("수많은 지원자 속에서 돋보이는 이력서를 만들어 보세요.", "데이터 분야 전문가를 꿈꾸는 분들을 위한 시간입니다.",
+              "Stand out among hundreds of candidates with a better resume.", "팀 리더들을 위한 시간입니다.",
+              "Made for experienced professionals."):
+        check(f"a sentence about the reader is kept: {s}", body_of(s) == s, body_of(s))
+    for s in ("She has coached hundreds of candidates.", "수천 명의 합격을 이끈 코치입니다."):
+        check(f"a claim about a crowd is still removed: {s}", body_of(s) == "", body_of(s))
+    from schema_gen import delete_quoted, compose as _compose, shown_prose
+    T = "Join one hundred peers. Bring your address book. Dr. Lee coached the national team. She smiles."
+    for q in ("Dr. Lee coached the national team.", "coached the national team", "She ... coached the national team"):
+        check(f"only the quoted sentence is deleted: {q}", delete_quoted(T, [q]) ==
+              "Join one hundred peers. Bring your address book. She smiles.", delete_quoted(T, [q]))
+    check("a Korean quote may stop before the particle",
+          delete_quoted("이력서를 가져오세요. 그는 화려한 경력을 가졌습니다.", ["화려한 경력"]) == "이력서를 가져오세요.")
+    post, prose, fl = _compose("linkedin", DANA, "Dana Lee", {
+        "hook": "Hi there.", "body": ["Bring your resume on Friday for feedback."], "cta": "Sign up at [link].", "hashtags": []})
+    check("the judge reads what the reader reads", "Friday" not in shown_prose("linkedin", prose) + post
+          and "[link]" not in shown_prose("linkedin", prose), prose)
+    check("a stripped placeholder is still reported", any(f[0] == "placeholder" for f in fl), fl)
     out, fl = scrub_prose({"hook": "Get ready for interviews with industry expert Dana Lee.",
                            "body": [], "cta": "x"}, DANA)
     check("an invented title is dropped without losing the hook",

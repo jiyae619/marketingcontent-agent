@@ -127,6 +127,28 @@ s = agreement.rewrite(g)
 check("padding after the rewrite is dropped", "You will practise." in s["content"] and "Sem" not in
       s["content"].replace("Seminar", ""), s)
 
+g = new_post()
+script[:] = [verdict(hallucination=BAD, ai_slop="Get ready for interviews"), {"text": "You will practise."}]
+agreement.check(g)
+s = agreement.rewrite(g)
+check("a tone note never costs a sentence", "Get ready for interviews" in s["content"] and len(calls) == 2, s)
+g = new_post()
+before = db.get_generation(g)["generated_content"]
+script[:] = [verdict(hallucination=BAD), {"fail": "Local LLM unreachable"}, {"text": "You will practise."}]
+agreement.check(g)
+s = agreement.rewrite(g)
+check("a writer that is down deletes nothing and says so", s["status"] == "not_agreed" and "reached" in s["error"]
+      and s["round"] == 0 and db.get_generation(g)["generated_content"] == before, s)
+check("and the rewrite can be done later", agreement.rewrite(g)["status"] == "waiting")
+g = new_post()
+script[:] = [verdict(hallucination=BAD), {"text": "You will practise."}]
+agreement.check(g)
+import threading  # noqa: E402
+got = []
+ts = [threading.Thread(target=lambda: got.append(agreement.rewrite(g))) for _ in range(2)]
+[t.start() for t in ts]; [t.join() for t in ts]
+check("two rewrites at once do the work once", [x["round"] for x in got] == [1, 1] and len(calls) == 2, got)
+
 print("agreement: giving up")
 g = new_post()
 filler = "practise real interview questions"

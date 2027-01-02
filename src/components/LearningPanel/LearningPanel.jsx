@@ -27,7 +27,8 @@ function Result({ role, result }) {
       ['Clean posts passed', a.passed, b.passed, result.clean],
       ['Your own examples right', a.yours, b.yours, result.examples]]
     : [['Quality score', a.score, b.score],
-      ['Made-up claims removed (lower is better)', a.removed, b.removed]];
+      ['Made-up claims removed (lower is better)', a.removed, b.removed],
+      ...(a.failed || b.failed ? [['Unreadable drafts (lower is better)', a.failed, b.failed]] : [])];
   return (
     <>
       <table className="lp-result">
@@ -51,7 +52,8 @@ export function LearningPanel({ refreshKey, busy }) {
   const [error, setError] = useState(null);
 
   const load = useCallback(() => fetch('/api/learning')
-    .then((r) => (r.ok ? r.json() : null)).then(setState).catch(() => {}), []);
+    .then((r) => (r.ok ? r.json() : null))
+    .then((next) => next && setState(next)).catch(() => {}), []);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -72,7 +74,7 @@ export function LearningPanel({ refreshKey, busy }) {
       });
       const data = await response.json();
       if (response.ok) setState(data);
-      else setError(data.error);
+      else { setError(data.error); load(); }
     } catch {
       setError('The app server did not answer.');
     }
@@ -84,7 +86,7 @@ export function LearningPanel({ refreshKey, busy }) {
   return (
     <section className="learning" aria-label="Learned from your reviews">
       <h3 className="lp-title">Learned from your reviews</h3>
-      {state.roles.map(({ role, reviews, examples, open, active }) => (
+      {state.roles.map(({ role, reviews, examples, nothing_new: nothingNew, open, active }) => (
         <div className="lp-role" key={role}>
           <p className="lp-head">
             <b>{TITLE[role]}</b>{' '}
@@ -97,6 +99,7 @@ export function LearningPanel({ refreshKey, busy }) {
               {Math.min(reviews, needed)} of {needed} reviews before the next suggestion.
               {' '}{examples} usable example{examples === 1 ? '' : 's'}
               {examples < minExamples ? ` (needs ${minExamples}).` : '.'}
+              {nothingNew && ' All of them were already suggested, so it is waiting for a new one.'}
             </p>
           )}
 
