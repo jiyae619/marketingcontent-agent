@@ -27,7 +27,9 @@ def check(label, cond, detail=""):
 script, calls = [], []      # script: replies in order; calls: (model, prompt)
 
 
-def fake_local(prompt, *, model, **kw):
+def fake_local(prompt, *, model, system=None, **kw):
+    if system == judge._LIST_SYSTEM:   # tested in test_judge_bench.py
+        return {"ok": True, "text": '{"people": []}', "usage": {}}
     calls.append((model, prompt))
     reply = script.pop(0)
     return {"ok": False, "error": reply["fail"]} if "fail" in reply else \

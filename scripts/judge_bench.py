@@ -3,6 +3,10 @@
 the golden set. Local only: refuses to start unless LOCAL_ONLY=true.
 
     python3 scripts/judge_bench.py --models qwen3.5:4b,qwen3.5:2b --no-think qwen3.5:4b,qwen3.5:2b
+    python3 scripts/judge_bench.py --models qwen3.5:4b --no-think qwen3.5:4b --speakers
+
+--speakers runs only the cases about who the speaker is said to be: each made-up title
+should be found, and the same title should pass when the brief states it.
 
   found      planted defects the judge actually quoted. Objecting to something
              else in the same post does not count.
@@ -15,6 +19,7 @@ the golden set. Local only: refuses to start unless LOCAL_ONLY=true.
 Every call is saved as it finishes; run the same command again to resume.
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -29,8 +34,13 @@ load_dotenv(os.path.join(HERE, ".env"))
 import judge       # noqa: E402
 import providers   # noqa: E402
 
+SPEAKERS = os.path.join(HERE, "testing/golden/speaker_claims_v1.json")
 GOLDEN = os.path.join(HERE, "testing/golden/golden_set_v1.json")
 DEFAULT_OUT = os.path.join(HERE, "testing/results/judge_bench_checks.jsonl")
+
+
+# Answers saved under other instructions must not be resumed as if they were these.
+PROMPTS = hashlib.sha256(judge.CHECK_PROMPTS.encode()).hexdigest()[:12]
 
 
 def found_planted(row, sample):
@@ -84,6 +94,29 @@ def load_rows(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
+def speakers(models):
+    """Full check on every speaker case. Returns 1 if a made-up title got through."""
+    with open(SPEAKERS, encoding="utf-8") as f:
+        cases = json.load(f)["cases"]
+    missed = 0
+    for model in models:
+        os.environ["LOCAL_JUDGE_MODEL"] = model
+        found, alarms, no_answer = [], [], 0
+        for c in cases:
+            v = judge.check(c["draft"], "linkedin", model="local", source_brief=c["brief"], lesson={})
+            hit = any(judge.quote_in(o["quote"], c["claim"] or c["draft"]) or judge.quote_in(c["claim"] or "", o["quote"])
+                      for o in v["objections"] if o["category"] not in judge.ADVISORY)
+            no_answer += v["agreed"] is None
+            (found if c["claim"] else alarms).append(hit)
+            if hit != bool(c["claim"]) or v["agreed"] is None:
+                print(f"  {'NO ANSWER' if v['agreed'] is None else 'MISSED' if c['claim'] else 'FALSE ALARM'}  "
+                      f"{c['id']}  {[o['quote'] for o in v['objections']]} {v['error'] or ''}", flush=True)
+        print(f"{model}: found {sum(found)}/{len(found)} made-up titles, "
+              f"{sum(alarms)}/{len(alarms)} false alarms, {no_answer} without an answer", flush=True)
+        missed += len(found) - sum(found)
+    return int(missed > 0)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -91,6 +124,7 @@ def main():
     ap.add_argument("--no-think", default="", help="comma-separated tags to run with thinking off")
     ap.add_argument("--repeats", type=int, default=3, help="total runs for the repeated samples")
     ap.add_argument("--repeat-samples", type=int, default=4)
+    ap.add_argument("--speakers", action="store_true", help="only the cases about the speaker's title and past")
     ap.add_argument("--limit", type=int, help="only the first N samples (quick smoke run)")
     ap.add_argument("--out", default=DEFAULT_OUT)
     args = ap.parse_args()
@@ -100,6 +134,8 @@ def main():
     if args.no_think:
         os.environ["LOCAL_NO_THINK_MODELS"] = args.no_think
 
+    if args.speakers:
+        return speakers([m.strip() for m in args.models.split(",") if m.strip()])
     with open(GOLDEN, encoding="utf-8") as f:
         samples = json.load(f)["samples"][:args.limit]
     models = [m.strip() for m in args.models.split(",") if m.strip()]
@@ -113,7 +149,7 @@ def main():
         os.environ["LOCAL_JUDGE_MODEL"] = model
         # Only finished calls count, so an outage is retried on resume.
         done = {(r["sample_id"], r["run"]) for r in load_rows(args.out)
-                if r["model"] == model and r["ok"]}
+                if r["model"] == model and r["ok"] and r.get("prompts") == PROMPTS}
         todo = [(s, run) for s, run in jobs if (s["sample_id"], run) not in done]
         print(f"\n{model}: {len(todo)} calls to run, {len(jobs) - len(todo)} already saved", flush=True)
         for i, (s, run) in enumerate(todo, 1):
@@ -121,7 +157,7 @@ def main():
             v = judge.check(s["content"], s["platform"], model="local",
                             generator_model=s["base_model"], source_brief=s["brief"],
                             lesson={})   # never the live lesson: saved rows must stay comparable
-            row = {"model": model, "sample_id": s["sample_id"], "run": run,
+            row = {"model": model, "prompts": PROMPTS, "sample_id": s["sample_id"], "run": run,
                    **{k: v[k] for k in ("ok", "agreed", "objections", "dropped", "error",
                                         "output_tokens")},
                    "wall_s": round(time.time() - t0, 1)}
@@ -142,7 +178,7 @@ def main():
     for model in models:
         # A retried call supersedes its failed row, so the last one per key wins.
         latest = {(r["sample_id"], r["run"]): r for r in load_rows(args.out)
-                  if r["model"] == model and (r["sample_id"], r["run"]) in wanted}
+                  if r["model"] == model and r.get("prompts") == PROMPTS and (r["sample_id"], r["run"]) in wanted}
         m = results[model] = summarize(list(latest.values()), samples)
         print(f"{model:18}{frac(m['found']):>8}{frac(m['passed']):>9}{frac(m['flips']):>8}"
               f"{frac(m['no_answer']):>11}{str(m['median_s']):>10}{str(m['median_tokens']):>8}")
@@ -155,4 +191,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

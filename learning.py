@@ -283,7 +283,7 @@ _run_lock = threading.Lock()
 
 
 def _instructions(role, text):
-    base = judge._CHECK_SYSTEM + judge.resolve_judge("local", os.getenv("LOCAL_LLM_MODEL"))[2] \
+    base = judge.CHECK_PROMPTS + judge.resolve_judge("local", os.getenv("LOCAL_LLM_MODEL"))[2] \
         if role == "judge" else generators.resolve(None)[2] + schema_gen._FIX_SYSTEM + "".join(
             schema_gen.prose_system(p, s) for p, s in schema_gen.CHANNELS.items())
     return hashlib.sha256((base + json.dumps(text, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()[:16]

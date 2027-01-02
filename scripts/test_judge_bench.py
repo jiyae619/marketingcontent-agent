@@ -25,9 +25,22 @@ def check(name, cond):
 
 # --- judge.check(), with the HTTP call replaced ------------------------------
 sent, reply = [], {}
+people, stated = [], {}   # scripted: who the draft describes, and what the brief says of them
+PEOPLE_CALLS = (judge._LIST_SYSTEM, judge._STATED_SYSTEM)
+
+
+def answer(payload):
+    system, prompt = payload["messages"][0]["content"], payload["messages"][-1]["content"]
+    if system == judge._LIST_SYSTEM and people is not None:
+        return json.dumps({"people": people})
+    if system == judge._STATED_SYSTEM:
+        return json.dumps({"stated": stated.get(prompt.rsplit('"', 2)[1])})
+    return reply["text"]
+
+
 providers._evict_others = lambda base, keep: None
 providers._post_json = lambda url, payload, headers, timeout=60: sent.append(payload) or {
-    "choices": [{"message": {"content": reply["text"]}}], "usage": {"completion_tokens": 40}}
+    "choices": [{"message": {"content": answer(payload)}}], "usage": {"completion_tokens": 40}}
 
 
 def ask(content, brief="Resume workshop, Oct 10, Seattle Library", **found):
@@ -70,11 +83,69 @@ for q, same in (("Dana Lee won 3 awards for resume writing", False), ("free lunc
                 ("Dana Lee trained 10 Google recruiters in resume writing", False),
                 ("resume writing with Dana Lee at 3 PM", True), ("on March 10 with Dana Lee", True)):
     check(f"a number from the brief does not excuse a new claim: {q}", judge._restates(q, EN_BRIEF) is same)
+
+# --- what the draft says about people ----------------------------------------
+BIO = "Join Dana Lee, a former Google recruiter.\nWrite a resume a recruiter will read."
+people[:] = [{"person": "Dana Lee", "phrase": "a former Google recruiter"}]
+stated["a former Google recruiter"] = False
+v = ask(BIO)
+check("a title the brief never gives is objected to", v["agreed"] is False
+      and v["objections"] == [{"category": "hallucination", "quote": "a former Google recruiter"}])
+v = ask(BIO, hallucination="Dana Lee, a former Google recruiter")
+check("the same words are not objected to twice", len(v["objections"]) == 1)
+stated["a former Google recruiter"] = True
+check("a title the brief gives is fine", ask(BIO)["agreed"] is True)
+stated["a former Google recruiter"] = None
+v = ask(BIO)
+check("no answer about a title is no verdict, never agreement", v["agreed"] is None and v["error"])
+v = ask(BIO, irrelevant="Write a resume")
+check("but a problem already found still stands", v["agreed"] is False)
+people[:] = [{"person": "Dana Lee", "phrase": "recruiter"}]
+stated["recruiter"] = False
+check("a word used elsewhere too becomes the sentence about the person",
+      ask(BIO)["objections"][0]["quote"] == "Join Dana Lee, a former Google recruiter.")
+people[:] = [{"person": "Dana Lee", "phrase": w} for w in ("HR", "Amazon")]
+stated.update(HR=False, Amazon=False)
+v = ask("Dr. Dana Lee worked in HR at Amazon. Bring your resume.")
+check("one claim listed as two words is one objection, quoted as its sentence",
+      [o["quote"] for o in v["objections"]] == ["Dr. Dana Lee worked in HR at Amazon."])
+people[:] = [{"person": "Dana Lee", "phrase": "an astronaut"}]
+v = ask(BIO)
+check("a title that is not in the draft is dropped", v["agreed"] is True and len(v["dropped"]) == 1)
+people[:] = [{"person": "Dana Lee", "phrase": "Dana Lee"}]
+check("a bare name is not a claim", ask(BIO)["agreed"] is True and sent[-1]["messages"][0]["content"] == judge._LIST_SYSTEM)
+people[:] = [{"person": "박 코치님", "phrase": "박 코치님과 함께라면"}]
+check("'together with Coach Park' is not a claim", ask("박 코치님과 함께라면 쉽습니다.")["agreed"] is True)
+people[:] = [{"person": "김민지", "phrase": "인사팀장님"}]
+stated["인사팀장"] = True
+check("the polite ending is not part of a title", ask("김민지 인사팀장님이 진행합니다.")["agreed"] is True)
+people[:] = [{"person": "Dana Lee", "phrase": "career coach"}]
+stated["career coach"] = False
+CALLS = len(sent)
+v = ask("Join career coach Dana Lee.", brief="Seminar with Dana Lee, career coach.")
+check("a title beside the name in the brief needs no question", v["agreed"] is True and len(sent) == CALLS + 2)
+for phrase, runs in (("leads this seminar", True), ("will host our resume seminar", True), ("이력서 세미나를 진행합니다", True),
+                     ("leads the hiring team", False), ("leads this seminar for Google", False), ("세미나 100회를 진행한", False)):
+    check(f"running this event is not a claim about the past: {phrase}", bool(judge._RUNS_EVENT.match(phrase)) is runs)
+people[:] = []
+stated["Interview trainer"] = False
+v = ask("Interview trainer Dana Lee reviews your resume.")
+check("a title in front of the name is checked even when the judge does not list it", v["agreed"] is False)
+for text, want in (("Join career coach Dana Lee.", ["career coach"]), ("Dr. Dana Lee hosts.", ["Dr."]),
+                   ("취업 컨설턴트 김민지님과 함께", ["취업 컨설턴트"]), ("Join us with Dana Lee at Town Hall.", []),
+                   ("Our speaker Dana Lee", []), ("Coach Park hosts", []), ("October Dana Lee", []),
+                   ("채용 담당자가 읽는 이력서를 김민지님과", []), ("Register at Town Hall", [])):
+    check(f"title in front of a name: {text}", [t["phrase"] for t in judge.titles_in_front(text)] == want)
+people = None
+v = ask(BIO)
+check("an unreadable list is no verdict", v["agreed"] is None and v["error"])
+people = []
+
 reply["text"] = "sorry"
 check("unparseable is no verdict", judge.check(POST, "x", source_brief="b")["agreed"] is None)
 check("judge runs at temperature 0", sent[-1]["temperature"] == 0)
 check("instructions come first and never change",
-      len({p["messages"][0]["content"] for p in sent}) == 1 and sent[0]["messages"][0]["role"] == "system")
+      len({p["messages"][0]["content"] for p in sent} - set(PEOPLE_CALLS)) == 1 and sent[0]["messages"][0]["role"] == "system")
 check("listed model has thinking turned off", sent[-1].get("reasoning_effort") == "none")
 reply["text"] = "x"
 providers.call_local("hi", model="hyperclovax:1.5b")

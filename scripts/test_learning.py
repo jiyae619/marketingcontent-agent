@@ -95,6 +95,8 @@ seen, fixes, mode = [], [], {"writer": "good", "judge": "good"}
 
 
 def fake(prompt, *, model, system=None, **kw):
+    if system == judge._LIST_SYSTEM:   # tested in test_judge_bench.py
+        return {"ok": True, "text": '{"people": []}', "output_tokens": 1}
     seen.append((model, system))
     taught = "The user disliked" in system or "past decisions" in system
     if model == "judge:4b":
