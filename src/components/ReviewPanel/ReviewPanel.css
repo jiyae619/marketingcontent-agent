@@ -99,3 +99,22 @@
 .rp-note { width: 100%; min-height: 72px; margin: 0; }
 .rp-note-count { font-family: var(--font-mono); font-size: 11px; color: var(--color-text-tertiary); margin: 4px 0 var(--space-sm); font-variant-numeric: tabular-nums; }
 .rp-hint { font-size: var(--font-size-xs); color: var(--color-text-tertiary); align-self: center; }
+
+/* ---- which sentences were wrong ---- */
+.rp-sentences { display: grid; gap: 4px; margin-bottom: var(--space-sm); }
+.rp-sentence-row { display: flex; align-items: center; gap: var(--space-xs); }
+.rp-sentence {
+  flex: 1;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--border-radius-md);
+  background: var(--color-bg-secondary);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.rp-sentence[aria-pressed='true'] { background: #fcf0ef; color: var(--color-error); box-shadow: inset 0 0 0 1px currentColor; }
+.rp-sentence-row select { flex: 0 0 auto; width: auto; max-width: 9.5rem; }

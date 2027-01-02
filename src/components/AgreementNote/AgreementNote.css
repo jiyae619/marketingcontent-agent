@@ -1,0 +1,17 @@
+.agreement {
+  margin-bottom: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-bg-primary);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.agreement-headline { font-weight: var(--font-weight-medium); color: var(--color-text-primary); }
+.agreement ul { margin: 4px 0 0; padding-left: 1.2em; }
+.agreement-kind { color: var(--color-text-tertiary); }
+.agreement-detail, .agreement details { margin-top: 4px; }
+.agreement summary { cursor: pointer; }
+.agreement--agreed { background: #eef7f1; }
+.agreement--agreed .agreement-headline { color: var(--color-success); }
+.agreement--not_agreed { background: #fcf3f2; }
+.agreement--not_agreed .agreement-headline { color: var(--color-error); }

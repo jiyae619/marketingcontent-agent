@@ -5,7 +5,7 @@ Each test names the defect it prevents. The form exists because parse_brief()
 got three of six fields wrong on the standing sample brief, so a test that only
 checked "validate returns a dict" would not be able to fail when that regressed.
 """
-import datetime as dt, os, sys
+import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import brief_fields as bf  # noqa: E402
@@ -123,6 +123,15 @@ def main():
           bf.validate({**OK, "map_url": "maps.google.com"})[1].get("map_url"))
     # A venue is required, so there is always a venue to derive from; but a
     # blank one must not produce a URL that searches for nothing.
+    for loc, has in (("온라인 줌", False), ("Zoom", False), ("Online (Google Meet)", False),
+                     ("시애틀 대학교 + 온라인", True)):
+        check(f"map only for a real place: {loc}", bool(bf.map_url_for(loc)) == has)
+    agenda = ["How to negotiate your first job offer in tech", "What is product sense?", "모의 인터뷰",
+              "We will meet early and then go for lunch.", "이력서를 처음부터 끝까지 함께 고쳐 보고 실제 면접 질문으로 연습까지 해 보는 시간"]
+    f = bf.validate({**OK, "topics": agenda})[0]
+    check("questions and ordinary-length items stay on the agenda", f["topics"] == agenda[:3], f["topics"])
+    check("moved lines become notes and can be reported",
+          bf.moved_to_notes(agenda) == agenda[3:] and all(t in f["notes"] for t in agenda[3:]), f["notes"])
     check("no venue means no map url",
           bf.validate({"event_type": "x", "date": "2026-09-14"})[0]["map_url"] is None)
 

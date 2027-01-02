@@ -57,3 +57,4 @@ testing/results/*.bak
 # (tools/bughunt/detectors.py) needs both to run in CI, which has no live model
 # access to regenerate them. See tools/bughunt/detectors.py check_eval_quality().
 # Rebuild locally with scripts/golden_set.py if the set needs to change.
+testing/results/judge_bench*.jsonl

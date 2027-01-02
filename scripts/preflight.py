@@ -142,9 +142,9 @@ if g_model:
 live_judge = os.getenv("JUDGE_ON_GENERATE", "true").strip().lower() \
     not in ("0", "false", "no", "off")
 if live_judge:
-    ok("judge on generate", "on — every generation is graded")
+    ok("judge on generate", "on — but only where the judge check below cannot run")
 else:
-    warn("judge on generate", "OFF — nothing grades live; judge is offline-sweep only")
+    warn("judge on generate", "OFF — nothing grades a free-text post when the judge check below cannot run")
 
 # --- the invariant -----------------------------------------------------------
 if g_model and j_model:
@@ -152,6 +152,19 @@ if g_model and j_model:
         fail("judge != generator", f"BOTH are {g_model} — a model would grade itself")
     else:
         ok("judge != generator", f"{g_model}  vs  {j_model}")
+
+# --- the judge's check, and the event form's rewrite loop ----------------------
+# Runs on every post whatever JUDGE_ON_GENERATE says, and only ever with
+# the local judge (agreement.py).
+if g_model:
+    try:
+        _k, _l, a_model, a_fn = judge.resolve_judge("local", generator_model=g_model)
+    except ValueError:
+        a_fn = None
+    if a_fn is providers.call_local:
+        ok("agreement loop", f"every post: {g_model} writes, {a_model} checks")
+    else:
+        warn("agreement loop", "no separate local judge — posts go out unchecked")
 
 # --- no paid path when LOCAL_ONLY -------------------------------------------
 if local_only:
@@ -221,6 +234,13 @@ if installed and g_model and g_fn is providers.call_local:
     else:
         ok("generator speed", f"{g_model}  {tok_s:.1f} tok/s{where}")
 
+# --- what the reviews have taught --------------------------------------------
+# Lessons change the instructions a model gets, so they are part of what runs.
+import feedback_db as _fdb  # noqa: E402
+learned = [f"{role} (change {les['id']})" for role in ("writer", "judge")
+           if _fdb.active_lesson(role) and (les := _fdb.current_lesson(role))]
+ok("learned from reviews", ", ".join(learned) or "nothing in use yet")
+
 # --- owed judge work ---------------------------------------------------------
 # A `pending` row older than one judge run means the thread died mid-call. Before the
 # status column this was invisible: 45 of 49 eligible generations were never judged and
@@ -241,5 +261,5 @@ if fails:
     print(f"\033[31mPREFLIGHT FAILED\033[0m — {len(fails)} problem(s): {', '.join(fails)}")
     print("Fix these before generating or judging. See CLAUDE.md.\n")
     sys.exit(1)
-print(f"\033[32mPREFLIGHT OK\033[0m" + (f" — {len(warns)} warning(s)" if warns else "") + "\n")
+print("\033[32mPREFLIGHT OK\033[0m" + (f" — {len(warns)} warning(s)" if warns else "") + "\n")
 sys.exit(0)

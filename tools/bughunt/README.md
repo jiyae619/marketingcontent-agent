@@ -31,7 +31,8 @@ language model for routing, which the rule exists to prevent.
 |---|---|
 | `env.preflight` | the resolved config obeys the hard constraints (`scripts/preflight.py`) |
 | `build.clean_clone` | the repo builds from a pristine clone **with no `.env`** |
-| `data.feedback_db` | the 25-check write-path fixture passes |
+| `data.feedback_db` | the write-path fixture passes |
+| `tests.suites` | every other `scripts/test_*.py` passes |
 | `judge.abstention_contract` | an abstained verdict does not also carry a score |
 | `judge.stuck_rows` | no `judge_results` stuck at `pending`, no abstained row with an `overall` |
 | `eval.gate_metrics` | golden-set numbers have not silently moved since the baseline |

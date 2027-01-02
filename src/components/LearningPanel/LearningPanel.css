@@ -1,0 +1,19 @@
+.learning {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.lp-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); margin-bottom: var(--space-sm); }
+.lp-role + .lp-role { margin-top: var(--space-md); }
+.lp-note { font-size: var(--font-size-xs); color: var(--color-text-tertiary); }
+.lp-kind { color: var(--color-text-tertiary); }
+.lp-link { margin-left: var(--space-xs); border: 0; background: none; color: var(--color-forest); text-decoration: underline; cursor: pointer; font-size: inherit; }
+.lp-open { margin-top: var(--space-xs); padding: var(--space-md); border-radius: var(--border-radius-lg); background: var(--color-bg-primary); }
+.lp-open ul { margin: var(--space-xs) 0; padding-left: 1.2em; }
+.lp-open li { margin-bottom: 4px; }
+.lp-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-sm); }
+.lp-result { margin: var(--space-sm) 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.lp-result th, .lp-result td { padding: 4px var(--space-md) 4px 0; text-align: left; border-bottom: 1px solid var(--color-border); }
+.lp-error { margin-top: var(--space-sm); color: var(--color-error); }

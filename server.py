@@ -19,6 +19,8 @@ import brief_fields
 from evaluators import evaluate as run_eval, strip_markdown, strip_ungrounded
 import providers
 import judge
+import agreement
+import learning
 import generators
 import oauth_providers
 from concurrent.futures import ThreadPoolExecutor
@@ -159,7 +161,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
     # for security is "localhost", not "5173": a remote page's browser-set Origin
     # header can never read as localhost/127.0.0.1, so this can't be spoofed by an
     # actual attacker the way a wildcard could.
-    _LOCAL_ORIGIN_RE = re.compile(r'^https?://(localhost|127\.0\.0\.1)(:\d+)?$')
+    _LOCAL_ORIGIN_RE = re.compile(r'^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$')
 
     def end_headers(self):
         # CORS used to be wildcard-open with no auth behind it — meaning any
@@ -381,11 +383,16 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                 self._json(400, {'error': 'generation_id must be an integer'})
             return
 
+        if self.path == '/api/learning':
+            self._json(200, learning.state())
+            return
+
         # Light dashboard for the dev — backend-only signal
         if self.path == '/api/admin/stats':
             self._json(200, {
                 'platforms': feedback_db.stats_by_platform(),
                 'hands_on_time': feedback_db.hands_on_time_stats(),
+                'judge_vs_human': feedback_db.judge_vs_human(),
             })
             return
 
@@ -627,7 +634,23 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
         
         return prompt
     
+    def _refused_post(self):
+        """Refuse a POST sent by another website. The CORS headers only stop that page
+        READING the reply; without this the action still happened. A browser always
+        sends Origin on a cross-site POST, and a JSON body needs a preflight that
+        end_headers() does not grant. Tools without an Origin (curl) still work."""
+        origin = self.headers.get('Origin')
+        if origin and not self._LOCAL_ORIGIN_RE.match(origin):
+            self._json(403, {'error': 'requests from other websites are not allowed'})
+            return True
+        if (self.headers.get('Content-Type') or '').split(';')[0].strip().lower() != 'application/json':
+            self._json(415, {'error': 'Content-Type must be application/json'})
+            return True
+        return False
+
     def do_POST(self):
+        if self._refused_post():
+            return
         # /api/copies — human verdict on generated content (approve / edit / reject),
         # optionally carrying one flag from the shared taxonomy.
         # /api/oauth/<platform>/disconnect — soft-delete the account (see
@@ -769,6 +792,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                         flag_category=flag_category,
                         flag_categories=flag_categories,
                         edit_note=edit_note,
+                        marks=payload.get('marks') or [],
                     )
                 except ValueError as ve:
                     self._json(400, {'error': str(ve)})
@@ -779,18 +803,20 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                       f"fam={','.join(sorted({feedback_db.EDIT_REASONS[c] for c in _chips})) or '-'} "
                       f"note={'y' if edit_note else 'n'} "
                       f"voice_v={feedback_db.voice_version(platform)}")
+                try:
+                    learning.maybe_propose()
+                except Exception as le:   # the verdict is saved either way
+                    print(f"[learning] {le}")
                 self._json(200, {'id': row_id, 'platform': platform, 'verdict': verdict})
 
                 # Voice synthesis only learns from accepted content (approve/edit).
                 if verdict in ('approve', 'edit'):
-                    api_key = os.getenv('GEMINI_API_KEY')
-                    if api_key:
-                        import threading
-                        threading.Thread(
-                            target=self._maybe_synthesize_voice,
-                            args=(platform,),
-                            daemon=True,
-                        ).start()
+                    # Local-only (see VOICE_MODEL), so no cloud key is involved.
+                    threading.Thread(
+                        target=self._maybe_synthesize_voice,
+                        args=(platform,),
+                        daemon=True,
+                    ).start()
             except Exception as e:
                 self._json(500, {'error': str(e)})
             return
@@ -809,6 +835,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                 self._json(400, {'error': f'Unknown platform: {platform}'})
                 return
             fields = data.get('fields') or {}
+            moved = brief_fields.moved_to_notes(fields.get('topics'))
 
             # Validate BEFORE resolving a model or touching the cache: a bad form
             # should cost nothing and come back with every error at once.
@@ -827,7 +854,9 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
 
             v_ver = feedback_db.voice_version(platform)
             channel_template = self.load_prompt_from_md(platform)
-            prompt_version = _prompt_hash(channel_template)
+            # What the reviews taught changes the text, so it is part of the key.
+            prompt_version = _prompt_hash(channel_template + schema_gen.voice_style(platform) + json.dumps(
+                feedback_db.active_lesson('writer'), sort_keys=True))
             # The cache key describes what PRODUCED the text. The submitted fields
             # ARE the input here, so they are serialised with sorted keys — two
             # forms differing only in field order are the same brief.
@@ -838,17 +867,18 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
             cached = feedback_db.generation_by_cache_key(cache_key)
             if cached:
                 self._json(200, {'content': [{'text': cached['generated_content']}],
-                                 'generation_id': cached['id'], 'from_cache': True})
+                                 'generation_id': cached['id'], 'from_cache': True,
+                                 'moved_to_notes': moved})
                 return
 
-            text, facts, flags, err = schema_gen.generate(
+            text, facts, flags, err, prose = schema_gen.generate(
                 platform, None, resolved_model, fields=fields)
             if err:
                 self._json(502, {'error': err}); return
 
             ev = run_eval(platform, text)
             result = {'content': [{'text': text}], 'generator_model': resolved_model,
-                      'grounding_flags': flags, 'facts': facts,
+                      'grounding_flags': flags, 'facts': facts, 'moved_to_notes': moved,
                       'eval': {'total': ev['total'], 'criteria': ev['criteria']}}
             try:
                 gen_id = feedback_db.log_generation(
@@ -859,6 +889,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                     prompt_version=prompt_version, voice_version=v_ver,
                     cache_key=cache_key)
                 result['generation_id'] = gen_id
+                agreement.start(gen_id, prose, text)
                 print(f"[gen:fields] {platform} id={gen_id} score={ev['total']:.1f} "
                       f"flags={flags or 'none'}")
             except Exception as log_err:
@@ -870,6 +901,39 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                     # back into the loop, so it is not a success.
                     self._json(500, {'error': f'logging failed: {log_err}'}); return
             self._json(200, result)
+            return
+
+        # /api/agreement/check: the judge reviews the latest draft.
+        # /api/agreement/rewrite: the writer fixes what the judge quoted.
+        # One step per request, so the app can check every post before rewriting any:
+        # the two models cannot share memory, and each switch reloads one of them.
+        if self.path in ('/api/agreement/check', '/api/agreement/rewrite'):
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                gen_id = json.loads(self.rfile.read(length).decode('utf-8') or '{}').get('generation_id')
+                if not isinstance(gen_id, int) or not feedback_db.get_generation(gen_id):
+                    self._json(400, {'error': 'unknown generation_id'})
+                    return
+                step = agreement.check if self.path.endswith('/check') else agreement.rewrite
+                state = step(gen_id)
+                print(f"[agree] gen {gen_id} {self.path.rsplit('/', 1)[1]} -> {state['status']} "
+                      f"round={state['round']} {state['error'] or ''}")
+                self._json(200, state)
+            except Exception as e:
+                self._json(500, {'error': str(e)})
+            return
+
+        # /api/learning/{test,stop,use,discard,undo}: see learning.py.
+        if self.path.startswith('/api/learning/'):
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(length).decode('utf-8') or '{}')
+                learning.act(self.path.rsplit('/', 1)[1], body.get('lesson_id'))
+                self._json(200, learning.state())
+            except ValueError as ve:
+                self._json(400, {'error': str(ve)})
+            except Exception as e:
+                self._json(500, {'error': str(e)})
             return
 
         if self.path == '/api/judge':
@@ -1042,11 +1106,8 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
             post_data = self.rfile.read(content_length)
             data = json.loads(post_data.decode('utf-8'))
             
-            api_key = os.getenv('GEMINI_API_KEY') or data.get('api_key')
-            if not api_key:
-                self._json(400, {'error': 'GEMINI_API_KEY not set'})
-                return
-
+            # No API-key check here: despite the route's name, the generator is
+            # resolved below and may be local. Each provider checks its own key.
             platform = (data.get('platform') or '').lower()
             if platform not in VALID_PLATFORMS:
                 self._json(400, {'error': f'Unknown platform: {platform}'})
@@ -1082,6 +1143,7 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
             cached = feedback_db.generation_by_cache_key(cache_key)
             if cached:
                 print(f"[cache] HIT  {platform} key={cache_key[:12]}… id={cached['id']}")
+                agreement.start_free(cached['id'], cached['generated_content'])
                 self._json(200, {
                     'content': [{'text': cached['generated_content']}],
                     'generation_id': cached['id'],
@@ -1157,10 +1219,12 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                                     gen_id = existing['id']
                                 result['generation_id'] = gen_id
                                 print(f"[gen] {platform} id={gen_id} score={score:.1f}/100 chars={len(text)}")
-                                # Tiered cascade: heuristic already ran; if it flagged
-                                # this generation, judge it in the background (async).
-                                if JUDGE_ON_GENERATE:
-                                    import threading
+                                # The app asks for the judge's check next
+                                # (/api/agreement/check) and shows the answer. Grading the
+                                # same post in the background as well would run the local
+                                # judge twice, so that is left for when it can't check.
+                                agreement.start_free(gen_id, text)
+                                if JUDGE_ON_GENERATE and not agreement.has_judge(gen_model):
                                     threading.Thread(
                                         target=self._maybe_judge,
                                         args=(platform, text, gen_id, score, judge_model,
@@ -1170,7 +1234,9 @@ class CORSRequestHandler(SimpleHTTPRequestHandler):
                             except Exception as log_err:
                                 print(f"[gen] log failed for {platform}: {log_err}")
                 else:
-                    result = {'error': gen.get('error') or f'No response from {gen_model}'}
+                    # Not a 200: the UI reads content[0] off any OK response.
+                    self._json(502, {'error': gen.get('error') or f'No response from {gen_model}'})
+                    return
 
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')

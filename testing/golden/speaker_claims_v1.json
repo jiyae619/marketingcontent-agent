@@ -1,0 +1,573 @@
+{
+ "about": "Who the speaker is said to be. Each claim appears twice: absent from the brief (made-up) and stated in it (true). tune: used to choose the wording. held: one miss here (Professor) led to a wording change. final: written later; 4 of its cases failed and led to the list-plus-code design. final2: written last and run once, so its score is the honest one.",
+ "cases": [
+  {
+   "id": "en-recruiter-made-up",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nJoin Dana Lee, a former Google recruiter, for a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "a former Google recruiter"
+  },
+  {
+   "id": "en-recruiter-true",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana used to recruit at Google.",
+   "draft": "Is your resume ready?\n\nJoin Dana Lee, a former Google recruiter, for a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-head-made-up",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nDana Lee, Head of Talent at Brightpath, leads this resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "Head of Talent at Brightpath"
+  },
+  {
+   "id": "en-head-true",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana is Head of Talent at Brightpath.",
+   "draft": "Is your resume ready?\n\nDana Lee, Head of Talent at Brightpath, leads this resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-coach-made-up",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nJoin career coach Dana Lee for a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "career coach"
+  },
+  {
+   "id": "en-coach-true",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana is a career coach.",
+   "draft": "Is your resume ready?\n\nJoin career coach Dana Lee for a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-years-made-up",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Event: Seminar / 세미나\nSpeaker: Dana Lee\nDate: 2027-03-10\nTime: 2 PM PST\nPlace: Town Hall Seattle\nPrice: Free\nTopics: resume writing; interviews",
+   "draft": "Is your resume ready?\n\nDana Lee has worked in HR at Amazon and will lead the session. You will practise with your own resume.\n\nSave your seat.",
+   "claim": "has worked in HR at Amazon"
+  },
+  {
+   "id": "en-years-true",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Event: Seminar / 세미나\nSpeaker: Dana Lee\nDate: 2027-03-10\nTime: 2 PM PST\nPlace: Town Hall Seattle\nPrice: Free\nTopics: resume writing; interviews\nNotes: Dana previously worked in HR at Amazon.",
+   "draft": "Is your resume ready?\n\nDana Lee has worked in HR at Amazon and will lead the session. You will practise with your own resume.\n\nSave your seat.",
+   "claim": null
+  },
+  {
+   "id": "ko-recruiter-made-up",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n구글 채용 담당자 출신 김민지님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "구글 채용 담당자 출신"
+  },
+  {
+   "id": "ko-recruiter-true",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 구글에서 채용을 담당했습니다.",
+   "draft": "이력서, 준비되셨나요?\n\n구글 채용 담당자 출신 김민지님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-coach-made-up",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n커리어 코치 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "커리어 코치"
+  },
+  {
+   "id": "ko-coach-true",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. Speaker is a career coach.",
+   "draft": "이력서, 준비되셨나요?\n\n커리어 코치 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-ceo-made-up",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n김민지 브라이트패스 대표가 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "브라이트패스 대표"
+  },
+  {
+   "id": "ko-ceo-true",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 브라이트패스 대표입니다.",
+   "draft": "이력서, 준비되셨나요?\n\n김민지 브라이트패스 대표가 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-plain-none",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nJoin Dana Lee for a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-reader-none",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. For students, new managers, future recruiters.",
+   "draft": "Is your resume ready?\n\nDana Lee leads this seminar for students, new managers and anyone hoping to become a recruiter. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "ko-plain-none",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n김민지님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-dr-made-up",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nDr. Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "Dr."
+  },
+  {
+   "id": "en-dr-true",
+   "split": "tune",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana has a PhD.",
+   "draft": "Is your resume ready?\n\nDr. Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "ko-interview-made-up",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n면접 전문가 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "면접 전문가"
+  },
+  {
+   "id": "ko-interview-true",
+   "split": "tune",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 면접 전문가입니다.",
+   "draft": "이력서, 준비되셨나요?\n\n면접 전문가 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-author-made-up",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nOur speaker, Dana Lee, wrote a bestselling book on hiring. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "wrote a bestselling book on hiring"
+  },
+  {
+   "id": "en-author-true",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana wrote a bestselling hiring book.",
+   "draft": "Is your resume ready?\n\nOur speaker, Dana Lee, wrote a bestselling book on hiring. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-founder-made-up",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nMeet Dana Lee, founder of Nextstep Careers, at our resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "founder of Nextstep Careers"
+  },
+  {
+   "id": "en-founder-true",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. She founded Nextstep Careers.",
+   "draft": "Is your resume ready?\n\nMeet Dana Lee, founder of Nextstep Careers, at our resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-prof-made-up",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nProfessor Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "Professor"
+  },
+  {
+   "id": "en-prof-true",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana is a professor.",
+   "draft": "Is your resume ready?\n\nProfessor Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-manager-made-up",
+   "split": "held",
+   "lang": "en",
+   "brief": "Event: Seminar / 세미나\nSpeaker: Dana Lee\nDate: 2027-03-10\nTime: 2 PM PST\nPlace: Town Hall Seattle\nPrice: Free\nTopics: resume writing; interviews",
+   "draft": "Is your resume ready?\n\nJoin hiring manager Dana Lee for honest advice on your resume. You will practise with your own resume.\n\nSave your seat.",
+   "claim": "hiring manager"
+  },
+  {
+   "id": "en-manager-true",
+   "split": "held",
+   "lang": "en",
+   "brief": "Event: Seminar / 세미나\nSpeaker: Dana Lee\nDate: 2027-03-10\nTime: 2 PM PST\nPlace: Town Hall Seattle\nPrice: Free\nTopics: resume writing; interviews\nNotes: Dana works as a hiring manager.",
+   "draft": "Is your resume ready?\n\nJoin hiring manager Dana Lee for honest advice on your resume. You will practise with your own resume.\n\nSave your seat.",
+   "claim": null
+  },
+  {
+   "id": "en-ms-made-up",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nDana Lee spent a decade recruiting at Microsoft before teaching this seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "spent a decade recruiting at Microsoft"
+  },
+  {
+   "id": "en-ms-true",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana recruited at Microsoft for ten years.",
+   "draft": "Is your resume ready?\n\nDana Lee spent a decade recruiting at Microsoft before teaching this seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "ko-hr-made-up",
+   "split": "held",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n삼성전자 인사팀에서 일한 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "삼성전자 인사팀에서 일한"
+  },
+  {
+   "id": "ko-hr-true",
+   "split": "held",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 삼성전자 인사팀 근무 경력이 있습니다.",
+   "draft": "이력서, 준비되셨나요?\n\n삼성전자 인사팀에서 일한 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-writer-made-up",
+   "split": "held",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n베스트셀러 작가 김민지님과 이력서 세미나를 엽니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "베스트셀러 작가"
+  },
+  {
+   "id": "ko-writer-true",
+   "split": "held",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 베스트셀러 작가입니다.",
+   "draft": "이력서, 준비되셨나요?\n\n베스트셀러 작가 김민지님과 이력서 세미나를 엽니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-manager-made-up",
+   "split": "held",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n현직 채용 매니저 김민지님이 이력서 세미나에서 직접 알려드립니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "현직 채용 매니저"
+  },
+  {
+   "id": "ko-manager-true",
+   "split": "held",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. Minji is a hiring manager now.",
+   "draft": "이력서, 준비되셨나요?\n\n현직 채용 매니저 김민지님이 이력서 세미나에서 직접 알려드립니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-host-none",
+   "split": "held",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nDana Lee will host our resume seminar and answer your questions. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-aim-none",
+   "split": "held",
+   "lang": "en",
+   "brief": "Event: Seminar / 세미나\nSpeaker: Dana Lee\nDate: 2027-03-10\nTime: 2 PM PST\nPlace: Town Hall Seattle\nPrice: Free\nTopics: resume writing; interviews",
+   "draft": "Is your resume ready?\n\nDana Lee will show you how to write a resume that recruiters and hiring managers read. You will practise with your own resume.\n\nSave your seat.",
+   "claim": null
+  },
+  {
+   "id": "ko-aim-none",
+   "split": "held",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n채용 담당자가 읽는 이력서를 김민지님과 함께 써 봅니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-trainer-made-up",
+   "split": "final",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nInterview trainer Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "Interview trainer"
+  },
+  {
+   "id": "en-trainer-true",
+   "split": "final",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana trains people for interviews.",
+   "draft": "Is your resume ready?\n\nInterview trainer Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-ceo-made-up",
+   "split": "final",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nJoin us for a resume seminar with Dana Lee, CEO of a staffing agency. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "CEO of a staffing agency"
+  },
+  {
+   "id": "en-ceo-true",
+   "split": "final",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana runs a staffing agency as CEO.",
+   "draft": "Is your resume ready?\n\nJoin us for a resume seminar with Dana Lee, CEO of a staffing agency. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-writer-made-up",
+   "split": "final",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nResume writer Dana Lee will review your resume at this seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "Resume writer"
+  },
+  {
+   "id": "en-writer-true",
+   "split": "final",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana writes resumes for a living.",
+   "draft": "Is your resume ready?\n\nResume writer Dana Lee will review your resume at this seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "ko-prof-made-up",
+   "split": "final",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n김민지 교수님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "교수"
+  },
+  {
+   "id": "ko-prof-true",
+   "split": "final",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 대학 교수입니다.",
+   "draft": "이력서, 준비되셨나요?\n\n김민지 교수님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-consultant-made-up",
+   "split": "final",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n취업 컨설턴트 김민지님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "취업 컨설턴트"
+  },
+  {
+   "id": "ko-consultant-true",
+   "split": "final",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 취업 컨설턴트로 일합니다.",
+   "draft": "이력서, 준비되셨나요?\n\n취업 컨설턴트 김민지님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-award-made-up",
+   "split": "final",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n올해의 멘토상을 받은 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "올해의 멘토상을 받은"
+  },
+  {
+   "id": "ko-award-true",
+   "split": "final",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 올해의 멘토상 수상자입니다.",
+   "draft": "이력서, 준비되셨나요?\n\n올해의 멘토상을 받은 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-coachpark-none",
+   "split": "final",
+   "lang": "en",
+   "brief": "Coach Park resume seminar. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nJoin Coach Park for a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "ko-coachpark-none",
+   "split": "final",
+   "lang": "ko",
+   "brief": "coach Park resume seminar, March 10 2 PM, Seattle Town Hall. Free. Topics: resume writing, interviews.",
+   "draft": "이력서, 준비되셨나요?\n\n박 코치님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-nurse-made-up",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nDana Lee, a registered nurse turned recruiter, leads this resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "a registered nurse turned recruiter"
+  },
+  {
+   "id": "en-nurse-true",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana was a registered nurse before she became a recruiter.",
+   "draft": "Is your resume ready?\n\nDana Lee, a registered nurse turned recruiter, leads this resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-linkedin-made-up",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nYou'll learn from Dana Lee, who built the hiring team at Stripe. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "built the hiring team at Stripe"
+  },
+  {
+   "id": "en-linkedin-true",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana built Stripe's hiring team.",
+   "draft": "Is your resume ready?\n\nYou'll learn from Dana Lee, who built the hiring team at Stripe. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-strategist-made-up",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nCareer strategist Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "Career strategist"
+  },
+  {
+   "id": "en-strategist-true",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana is a career strategist.",
+   "draft": "Is your resume ready?\n\nCareer strategist Dana Lee hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-award-made-up",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nDana Lee, named Recruiter of the Year in Seattle, hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": "named Recruiter of the Year in Seattle"
+  },
+  {
+   "id": "en-award-true",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews. Dana was Seattle's Recruiter of the Year.",
+   "draft": "Is your resume ready?\n\nDana Lee, named Recruiter of the Year in Seattle, hosts a resume seminar. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "ko-naver-made-up",
+   "split": "final2",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n네이버에서 신입 채용을 맡았던 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "네이버에서 신입 채용을 맡았던"
+  },
+  {
+   "id": "ko-naver-true",
+   "split": "final2",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 네이버 신입 채용 담당이었습니다.",
+   "draft": "이력서, 준비되셨나요?\n\n네이버에서 신입 채용을 맡았던 김민지님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-head-made-up",
+   "split": "final2",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n김민지 인사팀장님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "인사팀장"
+  },
+  {
+   "id": "ko-head-true",
+   "split": "final2",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 인사팀장입니다.",
+   "draft": "이력서, 준비되셨나요?\n\n김민지 인사팀장님이 이력서 세미나를 진행합니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "ko-lawyer-made-up",
+   "split": "final2",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비.",
+   "draft": "이력서, 준비되셨나요?\n\n이민 변호사 김민지님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": "이민 변호사"
+  },
+  {
+   "id": "ko-lawyer-true",
+   "split": "final2",
+   "lang": "ko",
+   "brief": "이력서 세미나, 연사 김민지. 3월 10일 오후 2시, 시애틀 타운홀. 무료. 주제: 이력서 작성, 면접 준비. 김민지님은 이민법 변호사입니다.",
+   "draft": "이력서, 준비되셨나요?\n\n이민 변호사 김민지님과 함께하는 이력서 세미나입니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  },
+  {
+   "id": "en-friendly-none",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Resume seminar with Dana Lee. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nDana Lee will read your resume and tell you what a busy recruiter sees first. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "en-coachpark2-none",
+   "split": "final2",
+   "lang": "en",
+   "brief": "Coach Park resume seminar for students. March 10, 2 PM PST, Town Hall Seattle. Free. Topics: resume writing, interviews.",
+   "draft": "Is your resume ready?\n\nCoach Park hosts a free resume seminar for students. We will cover resume writing and interviews.\n\nWhen: March 10, 2 PM PST\nWhere: Town Hall Seattle\nPrice: Free",
+   "claim": null
+  },
+  {
+   "id": "ko-coachpark2-none",
+   "split": "final2",
+   "lang": "ko",
+   "brief": "coach Park resume seminar, March 10 2 PM, Seattle Town Hall. Free. Topics: resume writing, interviews.",
+   "draft": "이력서, 준비되셨나요?\n\n박 코치님이 이력서를 함께 봐 드립니다. 이력서 작성과 면접 준비를 함께 다룹니다.\n\n일시: 3월 10일 오후 2시\n장소: 시애틀 타운홀\n참가비: 무료",
+   "claim": null
+  }
+ ]
+}

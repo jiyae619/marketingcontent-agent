@@ -31,8 +31,9 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "testing/core"))
 from dotenv import load_dotenv  # noqa: E402
 load_dotenv(os.path.join(HERE, ".env"))
-import providers  # noqa: E402
 import brief_fields  # noqa: E402
+import judge  # noqa: E402
+from feedback_db import active_lesson, voice_profile_history  # noqa: E402
 from evaluators import (evaluate as run_eval, strip_markdown,  # noqa: E402
                         strip_ungrounded, is_korean)
 from prototype_schema_gen import (BRIEF, FACTS_SCHEMA, EXTRACT_SYS,  # noqa: E402
@@ -428,7 +429,8 @@ def assemble(platform, facts, prose):
 # which code writes, so deleting a prose sentence that makes a logistics claim
 # costs the reader nothing. Whole sentences go, never words, so what is left
 # still reads as language.
-_SENT_SPLIT = re.compile(r"(?<=[.!?。])\s+|\n+")
+# "Dr. Lee" is not two sentences.
+_SENT_SPLIT = re.compile(r"(?<=[.!?。])(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bProf\.)\s+|\n+")
 _DIGITS = re.compile(r"\d+")
 _RELATIVE_TIME = re.compile(
     r"\b(?:today|tonight|tomorrow|yesterday|this (?:week|weekend|month)|"
@@ -443,6 +445,41 @@ _VENUE_WORD = re.compile(
 _IN_PLACE = re.compile(r"\b(?:in|at)\s+(?:the\s+)?([A-Z][\w'-]+(?:,?\s+[A-Z][\w'-]+)*)")
 _KO_HELD_AT = re.compile(r"([가-힣A-Za-z]+(?: [가-힣A-Za-z]+)?)에서\s*(?:열|개최|진행|시작|만나)")
 _KO_GENERIC_PLACE = {"자리", "이곳", "현장", "세션", "행사", "이번", "세미나", "웨비나", "컨퍼런스", "여기"}
+# Who the speaker is and what they have achieved. The form has no field for it, so any
+# such claim is invented unless a topic says it. The local judge passed "helped
+# countless professionals" and "years of experience" in a live run.
+_RANK = (r"(?:industry|leading|renowned|world-renowned|acclaimed|seasoned|top|veteran|"
+         r"well-known|world-class|award-winning|best-?selling|certified|experienced)")
+_ROLE = r"(?:experts?|leaders?|veterans?|authorit(?:y|ies)|professionals?|speakers?|coach(?:es)?|mentors?|authors?|instructors?)"
+_CROWD = r"(?:countless|numerous|hundreds of|thousands of|dozens of|millions of)"
+# "Stand out among hundreds of candidates" is about the reader; "helped hundreds of
+# candidates" is a claim. So a crowd counts only next to a word about what was done.
+_DID = (r"(?:help|coach|train|mentor|advis|guid|teach|taught|support|plac|trusted|join|alongside|"
+        r"work(?:ed|ing|s)? with)\w*")
+_KO_DID = r"(?:도[왔와운움]|코칭|지도|멘토링|상담|이끌|이끈|배출|합격시|채용한|가르[쳐쳤친]|함께한|교육한)"
+# An expert the reader wants to become, or an audience, is not a claim either.
+_KO_AIM = r"(?! ?(?:가|를|로|으로)? ?(?:되|꿈꾸|성장|거듭|위한|지망|목표))"
+_TRACK_RECORD = re.compile(
+    rf"\b(?:years|decades) of (?:[\w-]+ ){{0,3}}(?:experience|expertise)\b"
+    rf"|\b{_DID} (?:[\w-]+ ){{0,3}}{_CROWD} (?:[\w-]+ ){{0,2}}(?:professionals|people|candidates|clients|students|"
+    rf"attendees|companies|teams|leaders|founders|careers|job seekers|participants)\b"
+    rf"|\b(?:award-winning|best-?selling|world-renowned|renowned|acclaimed)\b"
+    rf"|(?<!\bfor )\b{_RANK} (?:{_RANK} )?{_ROLE}\b"
+    r"|\bworld['’]s (?:leading|top|best|premier)\b"
+    # Only after with/from/by: "for leaders who are new to managing" is the audience.
+    r"|\b(?:with|from|by) (?:\w+ )?(?:experts?|leaders?|mentors?|coach(?:es)?|veterans?) who (?:have|has|are|is)\b"
+    r"|\b(?:someone|entrepreneurs|founders|peers) who (?:has|have) (?:successfully |already )?(?:navigated|built|led|scaled|done|been)\b"
+    r"|(?:전문가|리더|업계 관계자)(?:들과|들이|들의|들을|들에게)(?! ?위한)"
+    r"|(?:다년간|수년간|수십 ?년간|오랜 (?:경험|경력)|풍부한 (?:경험|경력)|화려한 경력|수상 경력|베스트셀러)"
+    rf"|(?:수많은|수백 ?명|수천 ?명|수만 ?명)[^.!?。\n]{{0,25}}?{_KO_DID}"
+    r"|(?:업계|분야|최고의?|저명한|유명한?|베테랑|검증된|국내외|노련한) ?(?:최고의? ?)?(?:전문가|리더|강사|멘토|코치)" + _KO_AIM, re.I)
+# "1명에게 무료 1:1 상담" in the brief became "register and get a free 1:1 session": an
+# offer for one person, promised to every reader of a paid event.
+_FREE = re.compile(r"\bfree\b|무료", re.I)
+_LIMIT = re.compile(
+    r"\d+ ?(?:명|분께|분에게)|한 ?(?:명|분께|분에게)|선착순|추첨"
+    r"|\b(?:one|\d+) (?:lucky |selected )?(?:person|people|attendees?|participants?|winners?)\b"
+    r"|\bfirst (?:one|\d+)\b|\braffle\b", re.I)
 _PRICE = re.compile(r"\bfree\b|\$|₩|무료|\d+ ?원", re.I)
 
 
@@ -460,7 +497,7 @@ def _grounded_text(facts):
 
 
 def _logistics_claim(sentence, facts, grounded, is_cta=False):
-    """Return why a sentence claims a date/time/place/price the facts don't make,
+    """Return why a sentence claims a date/time/place/price/track record the facts don't make,
     or None. Anything the details block already states is allowed through."""
     g = grounded.lower()
     nums = set(_DIGITS.findall(grounded))
@@ -490,7 +527,23 @@ def _logistics_claim(sentence, facts, grounded, is_cta=False):
     m = _PRICE.search(sentence)
     if m and not (price and (m.group(0).lower() in price or m.group(0).lower() in g)):
         return "price"
+    if _FREE.search(sentence) and not _FREE.search(price) \
+            and _LIMIT.search(grounded) and not _LIMIT.search(sentence):
+        return "limited offer"
+    m = _TRACK_RECORD.search(sentence)
+    if m and m.group(0).lower() not in g:
+        return "track record"
     return None
+
+
+def _drop_title(text, person, grounded):
+    """"with industry expert Dana Lee" -> "with Dana Lee". Only the invented title goes,
+    so a good opening line is not deleted for two words."""
+    if not (text and person):
+        return text
+    return re.sub(rf"\b(?:the |our |an? )?(?:{_RANK} )+(?:{_ROLE},? )?(?={re.escape(person)})",
+                  lambda m: m.group(0) if m.group(0).strip().lower() in grounded.lower() else "",
+                  text, flags=re.I)
 
 
 def _code_hook(facts, ko):
@@ -514,10 +567,11 @@ def scrub_prose(prose, facts):
 
     def clean(text, is_cta=False):
         kept = []
+        text = _drop_title(text, (facts.get("person") or "").strip(), grounded)
         for sent in (x for x in _SENT_SPLIT.split(text or "") if x.strip()):
             why = _logistics_claim(sent, facts, grounded, is_cta)
             if why:
-                flags.append(("invented_logistics", f"{why}: {sent.strip()[:70]}"))
+                flags.append(("invented_claim" if why in ("track record", "limited offer") else "invented_logistics", f"{why}: {sent.strip()[:70]}"))
             else:
                 kept.append(sent.strip())
         return " ".join(kept)
@@ -526,6 +580,10 @@ def scrub_prose(prose, facts):
     out["hook"] = clean(prose.get("hook"))
     out["body"] = [b for b in (clean(x) for x in (prose.get("body") or [])) if b]
     out["cta"] = clean(prose.get("cta"), is_cta=True)
+    if facts.get("price") and not _FREE.search(facts["price"]):
+        # A tag has no room for "one person only", so #무료상담 on a paid event misleads.
+        out["hashtags"] = [t for t in (prose.get("hashtags") or [])
+                           if not re.search(r"무료|^#?free(?!lanc)", t, re.I)]
     ko = is_korean(grounded + (prose.get("hook") or ""))
     if not out["hook"]:
         out["hook"] = _code_hook(facts, ko)
@@ -591,12 +649,50 @@ def facts_from_fields(payload, ko):
     return facts, grounded, {}
 
 
-def generate(platform, brief, model_id, fields=None):
+# The voice profile runs to 120 words, and a small writer stops following its facts when
+# the instructions get long, so the form gets only the start of it.
+VOICE_MAX = 300
+_NOT_STYLE = re.compile(r"\d|\b(?:korean|english|bilingual|languages?|emojis?|hashtags?|links?|urls?)\b|"
+                        r"한국어|영어|이모지|해시태그|링크", re.I)
+
+
+def voice_style(platform):
+    """The platform's voice profile, short enough for the event form; "" when none.
+
+    Sentences about language, emoji, hashtags, links or numbers are left out: the form
+    and the code already decide those, and a profile learned from Korean posts must not
+    turn an English one Korean."""
+    try:
+        latest = voice_profile_history(platform, limit=1)
+    except Exception as e:
+        print(f"[voice] profile not read: {e}")
+        return ""
+    out = ""
+    for s in _SENT_SPLIT.split(strip_markdown(latest[0]["style_text"]) if latest else ""):
+        s = s.strip()
+        if s and not _NOT_STYLE.search(s) and len(out) + len(s) < VOICE_MAX:
+            out = f"{out} {s}".strip()
+    return out
+
+
+def _learned(platform, ko, lesson=None, voice=None):
+    """What the reviews taught, as text to add to the writer's instructions. First drafts
+    and rewrites both get it, or a rewrite brings back what the reviewer rejected.
+    None means the live version; {} and "" mean none."""
+    lesson = active_lesson("writer") if lesson is None else lesson
+    voice = voice_style(platform) if voice is None else voice
+    return (f"\nWriting style to follow (style only, never facts): {voice}" if voice else "") \
+        + lesson.get("ko" if ko else "en", "")
+
+
+def generate(platform, brief, model_id, fields=None, lesson=None, voice=None):
+    """lesson: {language: text} and voice: text, both learned from reviews; None uses the
+    live ones."""
     if fields is not None:
         facts, brief, errors = facts_from_fields(fields, ko=bool(fields.get("ko")))
         if errors:
-            return None, None, None, f"field errors: {errors}"
-        return _finish(platform, facts, brief, model_id)
+            return None, None, None, f"field errors: {errors}", None
+        return _finish(platform, facts, brief, model_id, lesson, voice)
     facts = canonicalize(parse_brief(brief))
     missing = [k for k, v in facts.items()
                if k not in ("topics", "event_type") and not v]
@@ -608,10 +704,10 @@ def generate(platform, brief, model_id, fields=None):
                 if mf.get(k):
                     facts[k] = mf[k]
     facts, _ = ground_facts(facts, brief)
-    return _finish(platform, facts, brief, model_id)
+    return _finish(platform, facts, brief, model_id, lesson, voice)
 
 
-def _finish(platform, facts, brief, model_id):
+def _finish(platform, facts, brief, model_id, lesson=None, voice=None):
     spec = CHANNELS[platform]
     # The prose is shown ONLY what it needs to write around: who, what kind of
     # thing, and the topics. Date, time, location, price and link are withheld
@@ -622,18 +718,165 @@ def _finish(platform, facts, brief, model_id):
                              or facts.get("event_type"),
                "person": facts.get("person"),
                "topics": facts.get("topics") or []}
-    prose, err = call(model_id, prose_system(platform, spec),
+    if facts.get("notes"):
+        payload["notes"] = facts["notes"]
+    prose, err = call(model_id, prose_system(platform, spec)
+                      + _learned(platform, is_korean(brief), lesson, voice),
                       "Facts:\n" + json.dumps(payload, ensure_ascii=False),
                       prose_schema(spec))
     if err:
-        return None, facts, None, err
+        return None, facts, None, err, None
+    text, prose, flags = compose(platform, facts, brief, prose)
+    return text, facts, flags, None, prose
+
+
+def compose(platform, facts, brief, prose):
+    """Finished post from the model's prose: every code guard, then assembly.
+    Returns (text, scrubbed prose, flags). Also run on each rewrite, so a revised
+    sentence passes the same guards as a first draft."""
+    # Stripped part by part, before assembly: the judge, the reject list and the
+    # learning examples all read the prose, so it must say what the post says.
+    strip_flags = []
+
+    def strip(part):
+        part, found = strip_ungrounded(strip_markdown(part or ""), brief)
+        strip_flags.extend(f for f in found if f[0] != "restyle")   # the whole post reports those
+        return part.strip()
+
+    prose = {**prose, "hook": strip(prose.get("hook")), "cta": strip(prose.get("cta")),
+             "body": [b for b in map(strip, prose.get("body") or []) if b]}
     prose, scrub_flags = scrub_prose(prose, facts)
     text = assemble(platform, facts, prose)
     text, flags = strip_ungrounded(strip_markdown(text), brief)
-    flags = scrub_flags + flags
+    flags = scrub_flags + strip_flags + flags
     flags += flag_prose_contradictions(text, facts, brief)
     flags += flag_restyle(text, facts.get("event_type"), is_korean(text))
-    return text, facts, flags, None
+    return text, prose, flags
+
+
+def shown_prose(platform, prose):
+    """Only the model-written words a reader sees, as one string. The details block
+    is left out: code wrote it, so there is nothing for a judge to check."""
+    hook, body, cta, _tags = _prose(prose, CHANNELS[platform])
+    return "\n\n".join(p for p in [hook, *body, cta] if p)
+
+
+_PROBLEM = {
+    "hallucination":  "claims something that is not in the event facts",
+    "irrelevant":     "generic filler that fits any event; say something about these topics instead",
+    "kr_en_register": "wrong language; write it in the language of the rest of the post",
+    "ai_slop":        "cliche; say it plainly",
+}
+_PART = {"hook": "opening sentence", "body": "paragraph", "cta": "closing sentence"}
+
+
+def delete_quoted(text, quotes):
+    """Drop every sentence a quoted phrase touches. Whole sentences go, for the same
+    reason scrub_prose() works that way.
+
+    Matched on whole words: "Dr." must not hit "hundred" and "address"."""
+    sents = [x.strip() for x in _SENT_SPLIT.split(text or "") if x.strip()]
+    words = [(w, i) for i, x in enumerate(sents) for w in re.findall(r"[^\W_]+", x.lower())]
+    gone = set()
+
+    def mark(part):
+        q = re.findall(r"[^\W_]+", part.lower())
+        found = False
+        for i in range(len(words) - len(q) + 1 if q else 0):
+            run = words[i:i + len(q)]
+            # A Korean quote may stop before the particle: 경력 in 경력을.
+            if all(w == k or (n == len(q) - 1 and is_korean(w) and w.startswith(k))
+                   for n, ((w, _), k) in enumerate(zip(run, q))):
+                gone.update(s for _, s in run)
+                found = True
+        return found
+
+    def long_enough(parts):
+        """Parts of 3+ words, or just the longest: "She ... won" must not hit every "she"."""
+        size = {p: len(p.split()) for p in parts if p.strip()}
+        return [p for p in size if size[p] >= 3] or sorted(size, key=size.get)[-1:]
+
+    for quote in quotes:
+        hit = False
+        for part in long_enough(re.split(r"\.{3}|…|\n+", quote)):
+            # A quote can run on into the next paragraph, so try its sentences too.
+            hit = mark(part) or any([mark(p) for p in _SENT_SPLIT.split(part) if len(p.split()) >= 3]) or hit
+        if not hit:
+            gone.update(i for i, x in enumerate(sents) if judge.quote_in(quote, x))
+    return " ".join(x for i, x in enumerate(sents) if i not in gone)
+
+
+def keeps_claim(quote, text):
+    """True if at least half the quote survives in `text` as one unbroken run of words.
+    A small writer swaps a word and keeps the claim: "proven methods that have helped
+    countless professionals" came back as "strategies that have helped countless
+    professionals", which an exact match calls fixed."""
+    q = re.findall(r"\w+", quote.lower())
+    t = " " + " ".join(re.findall(r"\w+", text.lower())) + " "
+    n = max(1, -(-len(q) // 2))
+    return any(" " + " ".join(q[i:i + n]) + " " in t for i in range(len(q) - n + 1))
+
+
+class WriterUnavailable(RuntimeError):
+    """The writer could not be reached. Says nothing about the draft, so try again."""
+
+
+def bad_answer(err):
+    """True when the model did answer, but unusably. At temperature 0 it would do so again."""
+    return str(err).startswith(("unparseable", "Empty response"))
+
+
+_FIX_SYSTEM = ("You fix the {part} of a {platform} post for an UPCOMING event. "
+               "Rewrite it without the quoted problem words and without what they claim. "
+               "Keep the same language and about the same length. Use only the facts given. "
+               "Never state a date, time, place, price or number. Plain text only.")
+
+
+def rewrite_prose(platform, facts, prose, objections, model_id, lesson=None, voice=None):
+    """Fix only the parts the judge quoted. Returns (new prose, removed sentences' quotes).
+
+    One part at a time because this writer is a 1.5B: a short job with one sentence
+    in and one out, and the parts nobody objected to cannot get worse. If it keeps
+    the claim, or its answer is empty or cut off, code deletes the sentence instead.
+    Raises WriterUnavailable when there was no answer at all.
+    """
+    out = json.loads(json.dumps(prose))
+    removed = []
+
+    def fix(kind, text):
+        hits = [o for o in objections if any(
+            judge.quote_in(p, text) for p in re.split(r"\.{3}|…|\n+", o["quote"]) if p.strip())]
+        if not text or not hits:
+            return text
+        quotes = [o["quote"] for o in hits]
+        system = (_FIX_SYSTEM.format(part=_PART[kind], platform=platform)
+                  + _learned(platform, is_korean(text), lesson, voice))
+        ask = json.dumps({"text": text,
+                          "problems": [{"words": o["quote"], "why": _PROBLEM[o["category"]]} for o in hits],
+                          "facts": {"event_type": event_label(facts.get("event_type"), is_korean(text)),
+                                    "person": facts.get("person"), "topics": facts.get("topics") or [],
+                                    **({"notes": facts["notes"]} if facts.get("notes") else {})}},
+                         ensure_ascii=False)
+        got, err = call(model_id, system, ask, {
+            "type": "object", "additionalProperties": False, "required": ["text"],
+            "properties": {"text": {"type": "string", "maxLength": max(120, len(text) * 3 // 2)}}})
+        if err and not bad_answer(err):
+            raise WriterUnavailable(err)
+        new = strip_markdown(str((got or {}).get("text") or "")).strip()
+        # Never more sentences than it replaces: the extra ones are padding, and the
+        # last is often cut off by the length cap ("The event is a Sem").
+        count = len([x for x in _SENT_SPLIT.split(text) if x.strip()])
+        new = " ".join([x.strip() for x in _SENT_SPLIT.split(new) if x.strip()][:count])
+        cut_off = text.rstrip()[-1:] in ".!?。" and new[-1:] not in ".!?。"
+        if err or not new or cut_off or any(keeps_claim(q, new) for q in quotes):
+            removed.extend(quotes)
+            return delete_quoted(text, quotes)
+        return new
+
+    out["hook"] = fix("hook", out.get("hook"))
+    out["body"] = [b for b in (fix("body", b) for b in (out.get("body") or [])) if b]
+    out["cta"] = fix("cta", out.get("cta"))
+    return out, removed
 
 
 def main():
@@ -647,7 +890,7 @@ def main():
     fields = json.load(open(a.fields)) if a.fields else None
     plats = list(CHANNELS) if a.all else [a.platform or "linkedin"]
     for p in plats:
-        text, facts, flags, err = generate(p, a.brief, a.model, fields=fields)
+        text, facts, flags, err, _prose_out = generate(p, a.brief, a.model, fields=fields)
         print(f"\n{'='*70}\n  {p.upper()}  ·  {a.model}\n{'='*70}")
         if err:
             print(f"  FAILED: {err}"); continue

@@ -208,6 +208,70 @@ def main():
           "Seattle University" in out["hook"] and out["body"] == ["Doors open on Oct 15, 2026."]
           and fl == [], (out, fl))
 
+    # --- invented track records ---------------------------------------------
+    DANA = {**EN, "person": "Dana Lee"}
+    def body_of(s, facts=DANA):
+        return " ".join(scrub_prose({"hook": "Hi.", "body": [s], "cta": "Join."}, facts)[0]["body"])
+    for s in ("Dana Lee has proven methods that have helped countless professionals.",
+              "She draws on her years of hands-on experience.",
+              "Gain insights from industry experts.", "Meet an award-winning mentor.",
+              "다년간 채용을 담당한 연사입니다.", "수많은 지원자를 도왔습니다.", "업계 최고의 전문가를 만나보세요.",
+              "Join the world's leading research summit.", "Connect with experts who are redefining design.",
+              "Hear from someone who has navigated this firsthand.", "전문가들과의 깊은 대화를 나눕니다."):
+        check(f"track record removed: {s}", body_of(s) == "", body_of(s))
+    for s in ("Leaders of small teams will learn to give feedback.", "Bring years of old notes with you.",
+              "Whether you are a beginner or an expert, you will practise.", "Learn from experienced questions.",
+              "For professionals who are changing careers.",
+              "Made for leaders who are new to managing.",
+              "이력서에 경력을 정리하는 방법을 배웁니다.", "여러분의 경험을 이야기해 보세요."):
+        check(f"ordinary sentence kept: {s}", body_of(s) == s, body_of(s))
+    for s in ("수많은 지원자 속에서 돋보이는 이력서를 만들어 보세요.", "데이터 분야 전문가를 꿈꾸는 분들을 위한 시간입니다.",
+              "Stand out among hundreds of candidates with a better resume.", "팀 리더들을 위한 시간입니다.",
+              "Made for experienced professionals."):
+        check(f"a sentence about the reader is kept: {s}", body_of(s) == s, body_of(s))
+    for s in ("She has coached hundreds of candidates.", "수천 명의 합격을 이끈 코치입니다."):
+        check(f"a claim about a crowd is still removed: {s}", body_of(s) == "", body_of(s))
+    from schema_gen import delete_quoted, compose as _compose, shown_prose
+    T = "Join one hundred peers. Bring your address book. Dr. Lee coached the national team. She smiles."
+    for q in ("Dr. Lee coached the national team.", "coached the national team", "She ... coached the national team"):
+        check(f"only the quoted sentence is deleted: {q}", delete_quoted(T, [q]) ==
+              "Join one hundred peers. Bring your address book. She smiles.", delete_quoted(T, [q]))
+    check("a Korean quote may stop before the particle",
+          delete_quoted("이력서를 가져오세요. 그는 화려한 경력을 가졌습니다.", ["화려한 경력"]) == "이력서를 가져오세요.")
+    post, prose, fl = _compose("linkedin", DANA, "Dana Lee", {
+        "hook": "Hi there.", "body": ["Bring your resume on Friday for feedback."], "cta": "Sign up at [link].", "hashtags": []})
+    check("the judge reads what the reader reads", "Friday" not in shown_prose("linkedin", prose) + post
+          and "[link]" not in shown_prose("linkedin", prose), prose)
+    check("a stripped placeholder is still reported", any(f[0] == "placeholder" for f in fl), fl)
+    out, fl = scrub_prose({"hook": "Get ready for interviews with industry expert Dana Lee.",
+                           "body": [], "cta": "x"}, DANA)
+    check("an invented title is dropped without losing the hook",
+          out["hook"] == "Get ready for interviews with Dana Lee.", out)
+    check("a claim that comes from the topics is kept",
+          body_of("Hear how award-winning design gets made.", {**DANA, "topics": ["Award-winning design"]}) != "")
+
+    # --- a real Korean brief, with notes typed into the agenda box ------------
+    from schema_gen import facts_from_fields, compose
+    note = ("25년 미국 커리어 경력을 쌓은 이시안 코치와 함께하는 온라인 웨비나. 1명에게 무료 1:1 상담 "
+            "혜택 제공 ($400불 가량) 실제 레쥬메 라이브 첨삭 및 모의 인터뷰 진행예정. 많이 참석")
+    f, grounded, err = facts_from_fields(
+        {"event_type": "웨비나", "person": "이시안", "date": "2027-01-14", "time": "14:18",
+         "timezone": "EST", "location": "온라인 줌", "price_kind": "paid", "price": "50",
+         "currency": "USD", "topics": ["2027년 새해를 맞이하여 커리어 코칭 서비스를 시작할 예정.", note,
+                                       "모의 인터뷰"]}, ko=True)
+    limited = "1명의 참가자에게는 약 400달러 상당의 무료 1:1 상담 혜택이 제공됩니다."
+    post, _, fl = compose("instagram", f, grounded, {
+        "hook": "이시안 코치의 25년 경력을 만나보세요!", "body": [limited],
+        "cta": "지금 등록하고 무료 1:1 상담 혜택을 받으세요.",
+        "hashtags": ["커리어코칭", "웨비나", "무료상담", "이시안코치", "커리어성장", "모의인터뷰"]})
+    check("sentences typed as agenda are not printed", "많이 참석" not in post and "• 모의 인터뷰" in post, post)
+    check("facts in the notes still count as given", "25년 경력" in post, post)
+    check("an offer for one person is not promised to everyone",
+          "혜택을 받으세요" not in post and "지금 신청하세요." in post, post)
+    check("the same offer with its limit is kept", limited in post, post)
+    check("no 'free' hashtag on a paid event", "#무료상담" not in post and "#웨비나" in post, post)
+    check("no map for an online event", f["map_url"] is None, f)
+
     # --- restyle guard vs the enum ------------------------------------------
     # After the 9->3 trim the displayed label wasn't in the grounded string, so
     # every channel flagged the event's OWN name as a restyle.

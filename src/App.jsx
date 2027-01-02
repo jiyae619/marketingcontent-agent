@@ -6,6 +6,8 @@ import { TabNavigation } from './components/TabNavigation/TabNavigation';
 import { PlatformPreview } from './components/PlatformPreview/PlatformPreview';
 import { StatusMessage, LoadingSpinner } from './components/StatusMessage/StatusMessage';
 import { ReviewPanel } from './components/ReviewPanel/ReviewPanel';
+import { AgreementNote } from './components/AgreementNote/AgreementNote';
+import { LearningPanel } from './components/LearningPanel/LearningPanel';
 import { BriefForm } from './components/BriefForm/BriefForm';
 import './styles/index.css';
 
@@ -23,6 +25,9 @@ const LABEL = Object.fromEntries(PLATFORM_TABS.map((t) => [t.id, t.label]));
 // appears in seconds instead of after the longest one.
 const FASTEST_FIRST = ['x', 'whatsapp', 'kakaotalk', 'linkedin', 'instagram', 'circle'];
 const PENDING = 'Generating...';
+// The writer/judge loop is still working on these, so the draft may yet change.
+const UNSETTLED = ['waiting', 'checking', 'needs_rewrite', 'rewriting'];
+const NO_BACKEND = 'Nothing is available to write this post. Generating only works in the local app (npm run start), not in the online demo.';
 
 function statusOf(content) {
   if (content === PENDING) return 'pending';
@@ -45,6 +50,11 @@ function App() {
   const [selectedPlatforms, setSelectedPlatforms] = useState(['linkedin', 'instagram', 'circle', 'kakaotalk', 'whatsapp', 'x']);
   const [generatedContent, setGeneratedContent] = useState({});
   const [generationIds, setGenerationIds] = useState({});
+  // Per channel: what the writer/judge loop decided (event form only).
+  const [agreement, setAgreement] = useState({});
+  const [reviews, setReviews] = useState(0);
+  // Agenda lines the server used as background instead of printing.
+  const [movedTopics, setMovedTopics] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState('linkedin');
   const [statusMessage, setStatusMessage] = useState(null);
@@ -100,24 +110,78 @@ function App() {
         });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
+        // server.py always explains its errors in JSON. A failure without a JSON
+        // body came from whatever sits in front of it: the Vite proxy answers an
+        // empty 500 when nothing is listening, a static host its own 404 page.
+        const errorData = await response.json().catch(() => null);
+        if (!errorData) throw new Error(NO_BACKEND);
         if (response.status === 422 && errorData.errors) {
           setFieldErrors(errorData.errors);
           throw new Error('Fix the highlighted fields');
         }
-        throw new Error(errorData.error || 'API request failed');
+        throw new Error(errorData.error || `API request failed (HTTP ${response.status})`);
       }
       setFieldErrors({});
 
       const data = await response.json();
       setContentFor(platform, data.content[0].text);
+      if (structured) setMovedTopics(data.moved_to_notes || []);
       if (data.generation_id) {
         setGenerationIds((prev) => ({ ...prev, [platform]: data.generation_id }));
+        setAgreementFor(platform, { status: 'waiting' });
       }
-      return true;
+      return data.generation_id || true;
     } catch (error) {
       setContentFor(platform, `Error: ${error.message}`);
       return false;
+    }
+  };
+
+  const setAgreementFor = (platform, state) =>
+    setAgreement((prev) => ({ ...prev, [platform]: state }));
+
+  const agreementStep = async (step, platform, id) => {
+    setAgreementFor(platform, { status: step === 'check' ? 'checking' : 'rewriting' });
+    let state;
+    try {
+      const response = await fetch(`/api/agreement/${step}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ generation_id: id }),
+      });
+      const data = await response.json();
+      state = response.ok ? data : { status: 'unchecked', error: data.error };
+    } catch {
+      state = { status: 'unchecked', error: 'The judge could not be reached.' };
+    }
+    if (state.content) setContentFor(platform, state.content);
+    setAgreementFor(platform, state.status === 'waiting' ? { status: 'waiting' } : state);
+    return state;
+  };
+
+  // Every check, then every rewrite, then the re-checks. The two models cannot be
+  // in memory together, so going post by post would reload one of them each time.
+  // The server decides when a post is out of rewrites.
+  const settle = async (ids) => {
+    let queue = Object.keys(ids);
+    while (queue.length) {
+      const rewriteNext = [];
+      let failures = 0;
+      for (const platform of queue) {
+        // Two in a row means the judge itself is down, not one odd post.
+        if (failures === 2) {
+          setAgreementFor(platform, { status: 'unchecked', error: 'The judge stopped answering.' });
+          continue;
+        }
+        const state = await agreementStep('check', platform, ids[platform]);
+        failures = state.status === 'unchecked' ? failures + 1 : 0;
+        if (state.status === 'needs_rewrite') rewriteNext.push(platform);
+      }
+      queue = [];
+      for (const platform of rewriteNext) {
+        const state = await agreementStep('rewrite', platform, ids[platform]);
+        if (state.status === 'waiting') queue.push(platform);
+      }
     }
   };
 
@@ -135,6 +199,8 @@ function App() {
     setIsGenerating(true);
     setActiveTab(order[0]);
     setGeneratedContent(Object.fromEntries(selectedPlatforms.map((p) => [p, PENDING])));
+    setGenerationIds({});
+    setAgreement({});
 
     // ONE AT A TIME, not Promise.all. The backend serializes every local-model
     // call behind one global semaphore (providers.py: _LOCAL_CALL_GATE), so
@@ -143,10 +209,14 @@ function App() {
     // kakaotalk and x both failed in one batch). Sequential requests take the
     // same total time but nothing sits queued behind work it didn't need.
     let failed = 0;
+    const written = {};
     try {
       for (const platform of order) {
-        if (!(await generateOne(platform))) failed += 1;
+        const id = await generateOne(platform);
+        if (!id) failed += 1;
+        else if (id !== true) written[platform] = id;
       }
+      await settle(written);
       if (failed) {
         showStatus('error', `${failed} of ${selectedPlatforms.length} channels failed — retry them from their tabs.`);
       } else {
@@ -161,7 +231,8 @@ function App() {
     setIsGenerating(true);
     setContentFor(platform, PENDING);
     try {
-      await generateOne(platform);
+      const id = await generateOne(platform);
+      if (id && id !== true) await settle({ [platform]: id });
     } finally {
       setIsGenerating(false);
     }
@@ -177,7 +248,7 @@ function App() {
 
   const channelCount = selectedPlatforms.length;
   const buttonLabel = isGenerating
-    ? `Generating ${Math.min(finished + 1, channelCount)} of ${channelCount}`
+    ? finished === channelCount ? 'Checking drafts' : `Generating ${Math.min(finished + 1, channelCount)} of ${channelCount}`
     : `Generate ${channelCount} channel${channelCount === 1 ? '' : 's'}`;
 
   return (
@@ -214,6 +285,7 @@ function App() {
               values={briefFields}
               onChange={setBriefFields}
               errors={fieldErrors}
+              movedTopics={movedTopics}
               disabled={isGenerating}
             />
           )}
@@ -300,8 +372,8 @@ function App() {
             <div className="empty-state">
               <h2 className="panel-title">Output</h2>
               <p>
-                Each channel appears here as it finishes. They run one at a time on the
-                local model — roughly 10–30 seconds each.
+                Each channel appears here as it is written, one at a time on the local
+                model. A second model then checks the drafts before you review them.
               </p>
               <ul className="empty-channels">
                 {tabs.map((t) => (
@@ -322,6 +394,7 @@ function App() {
                   note or chip selection survives switching tabs mid-review. */}
               {tabs.map(({ id }) => {
                 const content = generatedContent[id] || '';
+                const settled = !UNSETTLED.includes(agreement[id]?.status);
                 return (
                   <div className="tab-panel" role="tabpanel" key={id} hidden={id !== current}>
                     {statuses[id] === 'pending' && (
@@ -345,21 +418,24 @@ function App() {
 
                     {statuses[id] === 'done' && (
                       <>
+                        {agreement[id] && <AgreementNote state={agreement[id]} />}
                         <PlatformPreview
                           platform={id}
                           content={content}
                           imageUrl={imageDataUrl}
                           linkUrl={linkUrl}
-                          onContentChange={(next) => setContentFor(id, next)}
+                          onContentChange={settled ? (next) => setContentFor(id, next) : undefined}
                         />
-                        {generationIds[id] && (
+                        {settled && generationIds[id] && (
                           <ReviewPanel
                             key={generationIds[id]}
                             platform={id}
                             content={content}
                             generationId={generationIds[id]}
                             hasImage={Boolean(imageDataUrl)}
+                            written={agreement[id]?.written}
                             onStatus={showStatus}
+                            onReviewed={() => setReviews((n) => n + 1)}
                           />
                         )}
                       </>
@@ -369,6 +445,7 @@ function App() {
               })}
             </>
           )}
+          {inputMode === 'fields' && <LearningPanel refreshKey={reviews} busy={isGenerating} />}
         </section>
       </main>
     </div>

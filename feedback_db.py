@@ -241,6 +241,43 @@ CREATE TABLE IF NOT EXISTS publish_log (
     updated_at          REAL NOT NULL
 );
 
+-- agreement_rounds: the writer/judge loop. Round 0 is the first draft; each rewrite
+-- adds one. verdict is NULL until the judge has answered, so an interrupted loop
+-- resumes from the last row instead of starting over.
+CREATE TABLE IF NOT EXISTS agreement_rounds (
+    generation_id INTEGER NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
+    round         INTEGER NOT NULL,
+    prose         TEXT NOT NULL,   -- JSON: the model-written parts only; {"free": post} for Free text
+    content       TEXT NOT NULL,   -- the finished post for this round
+    verdict       TEXT,            -- agreed | object
+    objections    TEXT,            -- JSON: [{category, quote}]
+    removed       TEXT,            -- JSON: quotes whose sentence code deleted
+    judge_model   TEXT,
+    created_at    REAL NOT NULL,
+    judged_at     REAL,
+    PRIMARY KEY (generation_id, round)
+);
+
+-- lessons: changes to a model's instructions suggested from reviews (learning.py).
+CREATE TABLE IF NOT EXISTS lessons (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    role       TEXT NOT NULL,      -- writer | judge
+    status     TEXT NOT NULL,      -- proposed | passed | failed | active | retired | discarded
+    examples   TEXT NOT NULL,      -- JSON
+    text       TEXT NOT NULL,      -- JSON: {language: text added to the instructions}
+    result     TEXT,               -- JSON: before/after of its test
+    replaces   INTEGER,            -- the lesson that was active before this one
+    created_at REAL NOT NULL
+);
+
+-- One test answer per instructions hash and case, so tests resume and never repeat.
+CREATE TABLE IF NOT EXISTS lesson_scores (
+    key     TEXT NOT NULL,
+    case_id TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    PRIMARY KEY (key, case_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_publish_due
     ON publish_log(status, scheduled_for);
 """
@@ -309,6 +346,7 @@ def _migrate() -> None:
         fe_existing = {row[1] for row in conn.execute("PRAGMA table_info(feedback_events)")}
         for col, decl in (("edit_ops", "TEXT"),        # JSON from diff_ops()
                           ("pct_changed", "REAL"),     # normalized 0-100
+                          ("marks", "TEXT"),           # JSON [{quote, category}]
                           ("edit_note", "TEXT")):      # free text, never parsed
             if col not in fe_existing:
                 try:
@@ -455,6 +493,214 @@ def get_generation(generation_id: int) -> Optional[Dict]:
             "SELECT * FROM generations WHERE id = ?", (generation_id,)
         ).fetchone()
         return dict(row) if row else None
+
+
+def update_generation_content(generation_id: int, content: str,
+                              eval_score: float, eval_detail: str) -> None:
+    """Replace a draft the human has not seen yet (a rewrite inside the agreement
+    loop). Earlier versions stay in agreement_rounds."""
+    with _connect() as conn:
+        conn.execute("UPDATE generations SET generated_content = ?, eval_score = ?, "
+                     "eval_detail = ? WHERE id = ?",
+                     (content, eval_score, eval_detail, generation_id))
+
+
+def has_feedback(generation_id: int) -> bool:
+    with _connect() as conn:
+        return conn.execute("SELECT 1 FROM feedback_events WHERE generation_id = ? LIMIT 1",
+                            (generation_id,)).fetchone() is not None
+
+
+def add_agreement_round(generation_id: int, round_no: int, prose: Dict, content: str,
+                        removed: Optional[List[str]] = None) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT INTO agreement_rounds (generation_id, round, prose, content, "
+                     "removed, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                     (generation_id, round_no, json.dumps(prose, ensure_ascii=False), content,
+                      json.dumps(removed or [], ensure_ascii=False), time.time()))
+
+
+def finish_agreement_round(generation_id: int, round_no: int, *, verdict: str,
+                           objections: List[Dict], judge_model: str, prose: Dict,
+                           content: str, removed: List[str]) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE agreement_rounds SET verdict = ?, objections = ?, judge_model = ?, "
+                     "prose = ?, content = ?, removed = ?, judged_at = ? "
+                     "WHERE generation_id = ? AND round = ?",
+                     (verdict, json.dumps(objections, ensure_ascii=False), judge_model,
+                      json.dumps(prose, ensure_ascii=False), content,
+                      json.dumps(removed, ensure_ascii=False), time.time(),
+                      generation_id, round_no))
+
+
+def latest_agreement_round(generation_id: int) -> Optional[Dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT r.*, g.platform FROM agreement_rounds r "
+                           "JOIN generations g ON g.id = r.generation_id WHERE r.generation_id = ? "
+                           "ORDER BY r.round DESC LIMIT 1", (generation_id,)).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    for k in ("prose", "objections", "removed"):
+        d[k] = json.loads(d[k]) if d[k] else []
+    return d
+
+
+def agreement_rounds(generation_id: int) -> List[Dict]:
+    """Every round of a post, first to last, with what the judge objected to in each."""
+    with _connect() as conn:
+        rows = conn.execute("SELECT round, prose, objections FROM agreement_rounds "
+                            "WHERE generation_id = ? ORDER BY round", (generation_id,)).fetchall()
+    return [{"round": r["round"], "prose": json.loads(r["prose"]),
+             "objections": json.loads(r["objections"]) if r["objections"] else []} for r in rows]
+
+
+def reviews_to_learn_from() -> List[Dict]:
+    """The latest verdict on each event-form post, newest first, with what the model
+    wrote and what the judge last said about it."""
+    with _connect() as conn:
+        rows = conn.execute("""
+            SELECT f.generation_id, f.platform, f.verdict, f.original_content, f.final_content,
+                   f.marks, r.prose, r.objections,
+                   (SELECT json_group_array(category) FROM feedback_flags WHERE event_id = f.id) AS categories
+            FROM feedback_events f
+            JOIN agreement_rounds r ON r.generation_id = f.generation_id
+             AND r.round = (SELECT MAX(round) FROM agreement_rounds WHERE generation_id = f.generation_id)
+             AND json_extract(r.prose, '$.free') IS NULL   -- Free text teaches the voice profile
+            WHERE f.id = (SELECT MAX(id) FROM feedback_events WHERE generation_id = f.generation_id)
+            ORDER BY f.id DESC
+        """).fetchall()
+    out = []
+    for row in rows:
+        d = dict(row)
+        for k in ("marks", "prose", "objections", "categories"):
+            d[k] = json.loads(d[k]) if d[k] else []
+        out.append(d)
+    return out
+
+
+def _lesson(row) -> Optional[Dict]:
+    if not row:
+        return None
+    d = dict(row)
+    for k in ("examples", "text", "result"):
+        d[k] = json.loads(d[k]) if d[k] else None
+    return d
+
+
+def _one_lesson(where: str, args: tuple) -> Optional[Dict]:
+    with _connect() as conn:
+        return _lesson(conn.execute(f"SELECT * FROM lessons WHERE {where} ORDER BY id DESC LIMIT 1",
+                                    args).fetchone())
+
+
+def get_lesson(lesson_id: int) -> Optional[Dict]:
+    return _one_lesson("id = ?", (lesson_id,))
+
+
+def open_lesson(role: str) -> Optional[Dict]:
+    return _one_lesson("role = ? AND status IN ('proposed', 'passed', 'failed')", (role,))
+
+
+def past_lesson_texts(role: str) -> List[Dict]:
+    """Every change ever suggested for a role, whatever became of it."""
+    with _connect() as conn:
+        return [json.loads(r["text"]) for r in
+                conn.execute("SELECT text FROM lessons WHERE role = ?", (role,))]
+
+
+def current_lesson(role: str) -> Optional[Dict]:
+    return _one_lesson("role = ? AND status = 'active'", (role,))
+
+
+def active_lesson(role: str) -> Dict:
+    """{language: text} to add to this model's instructions; {} when there is none."""
+    try:
+        lesson = current_lesson(role)
+    except sqlite3.OperationalError:   # a script run against a database never set up
+        return {}
+    return lesson["text"] if lesson else {}
+
+
+def reviews_since_lesson(role: str) -> int:
+    with _connect() as conn:
+        return conn.execute("""
+            SELECT COUNT(DISTINCT f.generation_id) FROM feedback_events f
+            JOIN agreement_rounds r ON r.generation_id = f.generation_id
+             AND json_extract(r.prose, '$.free') IS NULL
+            WHERE f.created_at > COALESCE((SELECT MAX(created_at) FROM lessons WHERE role = ?), 0)
+        """, (role,)).fetchone()[0]
+
+
+def add_lesson(role: str, examples: List[Dict], text: Dict) -> int:
+    with _connect() as conn:
+        return conn.execute(
+            "INSERT INTO lessons (role, status, examples, text, created_at) VALUES (?, 'proposed', ?, ?, ?)",
+            (role, json.dumps(examples, ensure_ascii=False), json.dumps(text, ensure_ascii=False),
+             time.time())).lastrowid
+
+
+def set_lesson(lesson_id: int, status: str, result: Optional[Dict]) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE lessons SET status = ?, result = ? WHERE id = ?",
+                     (status, json.dumps(result, ensure_ascii=False) if result else None, lesson_id))
+
+
+def activate_lesson(lesson_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("""UPDATE lessons SET replaces = (SELECT a.id FROM lessons a
+                        WHERE a.status = 'active' AND a.role = lessons.role) WHERE id = ?""", (lesson_id,))
+        conn.execute("UPDATE lessons SET status = 'retired' WHERE status = 'active' "
+                     "AND role = (SELECT role FROM lessons WHERE id = ?)", (lesson_id,))
+        conn.execute("UPDATE lessons SET status = 'active' WHERE id = ?", (lesson_id,))
+
+
+def undo_lesson(lesson_id: int) -> None:
+    """Back to the version before this one, or to no lesson at all."""
+    with _connect() as conn:
+        conn.execute("UPDATE lessons SET status = 'retired' WHERE id = ?", (lesson_id,))
+        conn.execute("UPDATE lessons SET status = 'active' "
+                     "WHERE id = (SELECT replaces FROM lessons WHERE id = ?)", (lesson_id,))
+
+
+def lesson_score(key: str, case_id: str) -> Optional[Dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM lesson_scores WHERE key = ? AND case_id = ?",
+                           (key, case_id)).fetchone()
+    return json.loads(row["value"]) if row else None
+
+
+def save_lesson_score(key: str, case_id: str, value: Dict) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT OR REPLACE INTO lesson_scores VALUES (?, ?, ?)",
+                     (key, case_id, json.dumps(value, ensure_ascii=False)))
+
+
+def judge_vs_human() -> Dict:
+    """How often the judge's final answer matched the reviewer's first one.
+
+    An edit whose only reasons are voice counts as the human accepting the post:
+    tone never blocks, so the judge was not asked to stop it.
+    """
+    with _connect() as conn:
+        rows = conn.execute("""
+            SELECT r.verdict AS judge, f.verdict AS human,
+                   EXISTS (SELECT 1 FROM feedback_flags x
+                           WHERE x.event_id = f.id AND x.family = 'grounding') AS facts_wrong
+            FROM agreement_rounds r
+            JOIN feedback_events f ON f.id = (SELECT MIN(id) FROM feedback_events
+                                              WHERE generation_id = r.generation_id)
+            WHERE r.verdict IS NOT NULL
+              AND r.round = (SELECT MAX(round) FROM agreement_rounds
+                             WHERE generation_id = r.generation_id)
+        """).fetchall()
+    out = {"reviews": len(rows), "same": 0, "judge_missed": 0, "judge_too_strict": 0}
+    for r in rows:
+        human_ok = r["human"] == "approve" or (r["human"] == "edit" and not r["facts_wrong"])
+        judge_ok = r["judge"] == "agreed"
+        out["same" if human_ok == judge_ok else
+            "judge_missed" if judge_ok else "judge_too_strict"] += 1
+    return out
 
 
 JUDGE_TERMINAL = ("graded", "abstained")
@@ -651,7 +897,8 @@ def log_feedback(*, generation_id: Optional[int], platform: str, verdict: str,
                  final_content: Optional[str] = None,
                  flag_category: Optional[str] = None,
                  flag_categories: Optional[List[str]] = None,
-                 edit_note: Optional[str] = None) -> int:
+                 edit_note: Optional[str] = None,
+                 marks: Optional[List[Dict]] = None) -> int:
     """Record one human verdict on a generation. Returns the event id.
 
     approve/edit bump voice_version (they yield content the voice loop learns
@@ -674,6 +921,10 @@ def log_feedback(*, generation_id: Optional[int], platform: str, verdict: str,
         # before is still valid and still resolves to the same family.
         if c not in EDIT_REASONS:
             raise ValueError(f"unknown flag category: {c!r}")
+    for m in marks or []:
+        if not (isinstance(m, dict) and isinstance(m.get("quote"), str) and m["quote"].strip()
+                and m.get("category") in cats):
+            raise ValueError("each marked sentence needs its text and one of the picked reasons")
     flag_category = cats[0] if cats else None
     flag_family = EDIT_REASONS[flag_category] if flag_category else None
     if final_content is not None and not is_genuine_content(final_content):
@@ -685,14 +936,16 @@ def log_feedback(*, generation_id: Optional[int], platform: str, verdict: str,
             INSERT INTO feedback_events
                 (generation_id, platform, verdict, flag_category, flag_family,
                  original_content, final_content, created_at,
-                 edit_ops, pct_changed, edit_note)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 edit_ops, pct_changed, edit_note, marks)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (generation_id, platform, verdict, flag_category, flag_family,
              original_content, final_content, time.time(),
              json.dumps(diff["ops"], ensure_ascii=False) if diff else None,
              diff.get("pct_changed") if diff else None,
-             (edit_note or "").strip()[:200] or None),
+             (edit_note or "").strip()[:500] or None,
+             json.dumps([{"quote": m["quote"].strip(), "category": m["category"]} for m in marks],
+                        ensure_ascii=False) if marks else None),
         )
         event_id = cur.lastrowid
         if cats:

@@ -15,6 +15,10 @@ heuristic, and compare.
 
     python3 scripts/voice_gate.py --platform linkedin
     python3 scripts/voice_gate.py --platform linkedin --rollback
+    python3 scripts/voice_gate.py --platform linkedin --event-form
+
+--event-form asks the other question: does the short version of the profile that the
+event form uses (schema_gen.voice_style) help or hurt there? It compares with and without.
 
 Deliberately offline and deliberately not on the request path. A run is 2-8 local
 generations (2 per golden brief for the platform), which is minutes on a 4B — an
@@ -109,6 +113,38 @@ def generate(platform, brief, style, model_key=None):
     return run_eval(platform, text)["total"], text, None
 
 
+def event_form(platform, tolerance, style=None):
+    """Event-form drafts without and with the voice profile. 0 pass, 1 worse, 2 no answer."""
+    sys.path.insert(0, os.path.join(HERE, "scripts"))
+    import learning
+    import schema_gen
+    style = style or schema_gen.voice_style(platform)
+    if not style:
+        print(f"{platform}: no voice profile the event form could use. Nothing to compare.")
+        return 0
+    print(f"\nEVENT FORM, {platform}: without -> with the voice profile\n  {style}\n")
+    model, rows = generators.resolve(None)[2], []
+    for i, fields in enumerate(learning._test_events(), 1):
+        pair = []
+        for voice in ("", style):
+            post, _f, flags, err, _p = schema_gen.generate(platform, None, model, fields=fields, lesson={}, voice=voice)
+            pair.append(None if err else (run_eval(platform, post)["total"],
+                                          sum(f[0].startswith("invented") for f in flags)))
+        print(f"  {i}. {'ko' if fields['ko'] else 'en'}  " + "  ->  ".join(
+            "no usable draft" if p is None else f"score {p[0]:5.1f}, made-up claims {p[1]}" for p in pair))
+        if None not in pair:
+            rows.append(pair)
+        elif pair[0]:
+            rows.append([pair[0], (0, pair[0][1])])   # only the voice broke it
+    if not rows:
+        print("  INCONCLUSIVE: no drafts to compare.")
+        return 2
+    (s0, c0), (s1, c1) = [(statistics.mean(r[k][0] for r in rows), sum(r[k][1] for r in rows)) for k in (0, 1)]
+    worse = s1 < s0 - tolerance or c1 > c0
+    print(f"\n  mean score {s0:.1f} -> {s1:.1f}, made-up claims {c0} -> {c1}: {'WORSE' if worse else 'PASS'}")
+    return int(worse)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", required=True)
@@ -116,7 +152,10 @@ def main():
     ap.add_argument("--tolerance", type=float, default=REGRESSION_TOLERANCE)
     ap.add_argument("--rollback", action="store_true",
                     help="on regression, reinstate the previous profile as a new version")
+    ap.add_argument("--event-form", action="store_true", help="compare event-form drafts without and with the profile")
     args = ap.parse_args()
+    if args.event_form:
+        return event_form(args.platform, args.tolerance)
 
     hist = feedback_db.voice_profile_history(args.platform, limit=2)
     if not hist:
@@ -158,7 +197,7 @@ def main():
               f"{d:+5.1f}  {'WORSE' if d < 0 else ('same' if d == 0 else 'better')}")
 
     if not rows:
-        print(f"\n  INCONCLUSIVE — every generation failed. The profile is unchanged.")
+        print("\n  INCONCLUSIVE — every generation failed. The profile is unchanged.")
         for f in failures:
             print(f"    {f}")
         return 2

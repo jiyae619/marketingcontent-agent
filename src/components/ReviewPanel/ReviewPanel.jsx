@@ -28,13 +28,16 @@ const FAMILY_LEAD = {
  * The note is free text and is never parsed. It exists because the chips are a
  * fixed taxonomy and the reason a draft is wrong often is not.
  */
-export function ReviewPanel({ platform, content, generationId, hasImage, onStatus }) {
+export function ReviewPanel({ platform, content, generationId, hasImage, written = [], onStatus, onReviewed }) {
   const [flags, setFlags] = useState([]);
   // null = closed. Otherwise { mode: 'reject' | 'edit', pct }.
   const [review, setReview] = useState(null);
   const [picked, setPicked] = useState([]);
   const [note, setNote] = useState('');
   const [verdict, setVerdict] = useState(null);
+  // Sentences the reviewer pointed at: { sentence: reason }. A flag alone says a post
+  // was bad; the sentence is what the models can learn from.
+  const [marked, setMarked] = useState({});
   // A new generation is a new review, so this whole panel is remounted by
   // App.jsx (key={generationId}) rather than reset in an effect. An effect whose
   // only job is setState causes a cascading render — the react-hooks rule that
@@ -49,7 +52,15 @@ export function ReviewPanel({ platform, content, generationId, hasImage, onStatu
       ? prev.filter((c) => c !== category)
       : [...prev, category]));
 
-  const close = () => { setReview(null); setPicked([]); setNote(''); };
+  const mark = (sentence, category) =>
+    setMarked((prev) => ({ ...prev, [sentence]: category }));
+  // Unpicking a reason leaves its sentences on whichever reason is still picked.
+  const reasonFor = (sentence) =>
+    (picked.includes(marked[sentence]) ? marked[sentence] : picked[0]);
+  const marks = () => written.filter((s) => marked[s])
+    .map((quote) => ({ quote, category: reasonFor(quote) }));
+
+  const close = () => { setReview(null); setPicked([]); setNote(''); setMarked({}); };
 
   const postVerdict = async (body, okMsg) => {
     try {
@@ -59,7 +70,7 @@ export function ReviewPanel({ platform, content, generationId, hasImage, onStatu
         body: JSON.stringify(body),
       });
       const d = await res.json();
-      if (res.ok) { setVerdict(d.verdict); onStatus?.('success', okMsg(d.verdict)); return { ok: true, d }; }
+      if (res.ok) { setVerdict(d.verdict); onReviewed?.(); onStatus?.('success', okMsg(d.verdict)); return { ok: true, d }; }
       // A missing chip is not an error the reviewer should see as one — it is the
       // next step of the flow, so it is handled by the caller rather than shouted.
       if (!d?.choices) onStatus?.('error', d.error || 'Could not record verdict');
@@ -94,7 +105,7 @@ export function ReviewPanel({ platform, content, generationId, hasImage, onStatu
         ? { platform, final_content: content, generation_id: generationId,
             flag_categories: picked, edit_note: note || undefined }
         : { platform, verdict: 'reject', generation_id: generationId,
-            flag_categories: picked, edit_note: note || undefined },
+            flag_categories: picked, marks: picked.length ? marks() : [], edit_note: note || undefined },
       isEdit ? okMsg : () => `Flag recorded${picked.length ? ` — ${picked.length} reason${picked.length === 1 ? '' : 's'}` : ''}.`,
     );
     if (!ok) return;
@@ -172,6 +183,28 @@ export function ReviewPanel({ platform, content, generationId, hasImage, onStatu
                 ))}
           </div>
 
+          {!isEdit && picked.length > 0 && written.length > 0 && (
+            <>
+              <p className="rp-note-label">Which sentences were wrong? Tap them, so the models can learn from them.</p>
+              <div className="rp-sentences">
+                {written.map((s) => (
+                  <div className="rp-sentence-row" key={s}>
+                    <button type="button" className="rp-sentence" aria-pressed={Boolean(marked[s])}
+                            onClick={() => mark(s, marked[s] ? undefined : picked[0])}>
+                      {s}
+                    </button>
+                    {marked[s] && picked.length > 1 && (
+                      <select aria-label="Reason for this sentence" value={reasonFor(s)}
+                              onChange={(e) => mark(s, e.target.value)}>
+                        {picked.map((c) => <option key={c} value={c}>{chipLabel(c)}</option>)}
+                      </select>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
           <label className="rp-note-label" htmlFor={`rp-note-${platform}`}>
             Your notes {isEdit ? '(optional)' : '— what specifically went wrong?'}
           </label>
@@ -211,5 +244,7 @@ ReviewPanel.propTypes = {
   content: PropTypes.string,
   generationId: PropTypes.number,
   hasImage: PropTypes.bool,
+  written: PropTypes.arrayOf(PropTypes.string),
+  onReviewed: PropTypes.func,
   onStatus: PropTypes.func,
 };
